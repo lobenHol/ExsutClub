@@ -1,5 +1,5 @@
 --============================================================
--- ExsutClub v6 NEW YEAR EDITION (Drag Mini-Btn + Layout Fix)
+-- ExsutClub v7 WINTER EDITION (Fast TP + Blue Glow + BG Image)
 --============================================================
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
@@ -45,7 +45,7 @@ local function getCoins()
     return list
 end
 
---==================== ДВИЖЕНИЕ ====================
+--==================== ЛОГИКА ФАРМА ====================
 local function startFly(hrp)
     local bv = hrp:FindFirstChild("ExsutFly")
     if not bv then
@@ -78,7 +78,6 @@ local function stopFly()
     end
 end
 
---==================== ЛОГИКА ФАРМА ====================
 task.spawn(function()
     while true do
         local hrp = getHRP()
@@ -101,6 +100,12 @@ task.spawn(function()
                         tween:Play()
                     end)
                     task.wait(0.2)
+                elseif CONFIG.Mode == "FastTP" then
+                    stopFly()
+                    pcall(function()
+                        hrp.CFrame = CFrame.new(best.Position + Vector3.new(0, 2, 0))
+                    end)
+                    task.wait(0.05)
                 end
             else
                 task.wait(0.5)
@@ -208,10 +213,10 @@ gui.IgnoreGuiInset = true
 gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 gui.Parent = LP:WaitForChild("PlayerGui")
 
--- Мини-кнопка (Теперь по центру сверху и перетаскиваемая)
+-- Мини-кнопка
 local miniBtn = Instance.new("TextButton")
 miniBtn.Size = UDim2.new(0, 120, 0, 35)
-miniBtn.Position = UDim2.new(0.5, -60, 0, 10) -- По центру сверху
+miniBtn.Position = UDim2.new(0.5, -60, 0, 10)
 miniBtn.BackgroundColor3 = Color3.fromRGB(180, 0, 0)
 miniBtn.Text = "❄ ExsutClub"
 miniBtn.TextColor3 = Color3.fromRGB(255,255,255)
@@ -219,18 +224,19 @@ miniBtn.Font = Enum.Font.GothamBold
 miniBtn.TextSize = 14
 miniBtn.Visible = false
 miniBtn.Active = true
-miniBtn.Draggable = true -- Включаем перетаскивание!
+miniBtn.Draggable = true
 miniBtn.Parent = gui
 Instance.new("UICorner", miniBtn).CornerRadius = UDim.new(0, 6)
 local miniStroke = Instance.new("UIStroke", miniBtn)
-miniStroke.Color = Color3.fromRGB(255, 255, 255)
-miniStroke.Thickness = 1
+miniStroke.Color = Color3.fromRGB(50, 200, 255) -- Голубая обводка
+miniStroke.Thickness = 2
 
 -- Главное окно
 local main = Instance.new("Frame")
 main.Size = UDim2.new(0, 480, 0, 380)
 main.Position = UDim2.new(0.5, -240, 0.5, -190)
 main.BackgroundColor3 = Color3.fromRGB(15, 15, 20)
+main.BackgroundTransparency = 0.4 -- Прозрачный фон самого окна
 main.BorderSizePixel = 0
 main.Active = true
 main.Draggable = true
@@ -238,15 +244,15 @@ main.ClipsDescendants = true
 main.Parent = gui
 Instance.new("UICorner", main).CornerRadius = UDim.new(0, 10)
 local stroke = Instance.new("UIStroke", main)
-stroke.Color = Color3.fromRGB(200, 20, 20)
+stroke.Color = Color3.fromRGB(50, 200, 255) -- Голубая обводка
 stroke.Thickness = 2
 
--- Фон (4-е фото)
+-- Фон (Картинка)
 local bgImage = Instance.new("ImageLabel")
 bgImage.Size = UDim2.new(1, 0, 1, 0)
 bgImage.BackgroundTransparency = 1
-bgImage.Image = "rbxassetid://73263489109740"
-bgImage.ImageTransparency = 0.3
+bgImage.Image = "rbxassetid://73263489109740" -- Твоя картинка
+bgImage.ImageTransparency = 0.2
 bgImage.ScaleType = Enum.ScaleType.Crop
 bgImage.Parent = main
 
@@ -254,7 +260,7 @@ bgImage.Parent = main
 local topBar = Instance.new("Frame")
 topBar.Size = UDim2.new(1, 0, 0, 45)
 topBar.BackgroundColor3 = Color3.fromRGB(25, 25, 30)
-topBar.BackgroundTransparency = 0.2
+topBar.BackgroundTransparency = 0.5
 topBar.BorderSizePixel = 0
 topBar.Parent = main
 Instance.new("UICorner", topBar).CornerRadius = UDim.new(0, 10)
@@ -274,6 +280,7 @@ local closeBtn = Instance.new("TextButton")
 closeBtn.Size = UDim2.new(0, 30, 0, 30)
 closeBtn.Position = UDim2.new(1, -40, 0, 7)
 closeBtn.BackgroundColor3 = Color3.fromRGB(60, 0, 0)
+closeBtn.BackgroundTransparency = 0.4
 closeBtn.Text = "X"
 closeBtn.TextColor3 = Color3.fromRGB(255,255,255)
 closeBtn.Font = Enum.Font.GothamBold
@@ -312,7 +319,7 @@ content.Position = UDim2.new(0, 145, 0, 50)
 content.BackgroundTransparency = 1
 content.Parent = main
 
--- Элементы UI (С исправленным LayoutOrder)
+-- Элементы UI
 local function createToggle(parent, text, defaultState, callback)
     local frame = Instance.new("Frame")
     frame.Size = UDim2.new(1, 0, 0, 35)
@@ -333,7 +340,7 @@ local function createToggle(parent, text, defaultState, callback)
     btn.Size = UDim2.new(0, 60, 0, 24)
     btn.Position = UDim2.new(1, -60, 0, 5)
     btn.BackgroundColor3 = defaultState and Color3.fromRGB(200, 20, 20) or Color3.fromRGB(60, 60, 60)
-    btn.BackgroundTransparency = 0.3
+    btn.BackgroundTransparency = 0.4 -- Прозрачные кнопки
     btn.Text = defaultState and "ВКЛ" or "ВЫКЛ"
     btn.TextColor3 = Color3.new(1,1,1)
     btn.Font = Enum.Font.GothamBold
@@ -369,13 +376,14 @@ local function createSlider(parent, text, min, max, default, callback)
     bar.Size = UDim2.new(1, 0, 0, 6)
     bar.Position = UDim2.new(0, 0, 0, 25)
     bar.BackgroundColor3 = Color3.fromRGB(60, 60, 60)
+    bar.BackgroundTransparency = 0.4
     bar.BorderSizePixel = 0
     bar.Parent = frame
     Instance.new("UICorner", bar).CornerRadius = UDim.new(1, 0)
 
     local fill = Instance.new("Frame")
     fill.Size = UDim2.new((default - min)/(max - min), 0, 1, 0)
-    fill.BackgroundColor3 = Color3.fromRGB(200, 20, 20)
+    fill.BackgroundColor3 = Color3.fromRGB(50, 200, 255) -- Голубая полоска
     fill.BorderSizePixel = 0
     fill.Parent = bar
     Instance.new("UICorner", fill).CornerRadius = UDim.new(1, 0)
@@ -417,6 +425,8 @@ farmLayout.SortOrder = Enum.SortOrder.LayoutOrder
 
 createToggle(tabFarm, "Автофарм Полёт (Fly)", false, function(state) CONFIG.Mode = state and "Fly" or "None" end)
 createToggle(tabFarm, "Автофарм Телепорт (TP)", false, function(state) CONFIG.Mode = state and "TP" or "None" end)
+-- НОВАЯ КНОПКА
+createToggle(tabFarm, "Быстрый фарм (Fast TP)", false, function(state) CONFIG.Mode = state and "FastTP" or "None" end)
 createSlider(tabFarm, "Скорость", 10, 100, 50, function(val) CONFIG.FarmSpeed = val end)
 createToggle(tabFarm, "Авто-респавн (50 монет)", true, function(state) CONFIG.AutoRespawn = state end)
 
@@ -446,7 +456,7 @@ miscLayout.SortOrder = Enum.SortOrder.LayoutOrder
 
 createToggle(tabMisc, "Анти-АФК (Anti-AFK)", true, function(state) CONFIG.AntiAFK = state end)
 
--- Кнопки навигации
+-- Кнопки навигации (Прозрачные)
 local function addSideBtn(text, frameToOpen)
     local b = Instance.new("TextButton")
     b.Size = UDim2.new(0, 110, 0, 30)
@@ -471,4 +481,4 @@ addSideBtn("Автофарм", tabFarm)
 addSideBtn("Визуал", tabESP)
 addSideBtn("Миск", tabMisc)
 
-print("ExsutClub v6 Winter Edition загружен!")
+print("ExsutClub v7 Winter Edition загружен!")
