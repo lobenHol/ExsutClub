@@ -1,6 +1,6 @@
 --============================================================
--- ExsutClub IRON FARM v1 — MM2 (Xeno / Delta)
--- Меню + Железный автофарм + ESP + Авто-подбор пистолета
+-- ExsutClub IRON FLY FARM v2 — MM2 (Xeno / Delta)
+-- Флай + Ноклип + Автофарм под картой + ESP + Авто-стрельба
 --============================================================
 
 local Players    = game:GetService("Players")
@@ -11,19 +11,22 @@ local LP         = Players.LocalPlayer
 --==================== CONFIG ====================
 local CONFIG = {
     Enabled        = false,
-    Radius         = 30,
     WalkSpeed      = 25,
-    ArriveDist     = 4,
-    DwellTime      = 0.25,
+    DwellTime      = 0.2,
     RespawnAfter   = 50,
-    UnderMap       = false,
+    
+    -- Фичи
+    Noclip         = false,
+    ESP_Murderer   = true,
+    ESP_Sheriff    = true,
+    AutoPickupGun  = false,
+    AutoShootSheriff = false,
+    AntiAFK        = true,
+    
+    -- Внутреннее
     CoinsCollected = 0,
     LastPos        = nil,
     StuckCounter   = 0,
-    ESP_Murderer   = true,
-    ESP_Sheriff    = true,
-    AutoPickupGun  = true,
-    AntiAFK        = true,
 }
 --================================================
 
@@ -42,6 +45,21 @@ local function notify(t)
     end)
     print("[ExsutClub]", t)
 end
+
+--==================== НОКЛИП ====================
+local function noclipLoop()
+    if not CONFIG.Noclip then return end
+    local char = getChar()
+    if char then
+        for _, part in ipairs(char:GetDescendants()) do
+            if part:IsA("BasePart") and part.CanCollide then
+                part.CanCollide = false
+            end
+        end
+    end
+end
+
+RunService.Stepped:Connect(noclipLoop)
 
 --==================== МОНЕТЫ ====================
 local function getCoinsFolder()
@@ -63,41 +81,33 @@ local function getCoins()
     return list
 end
 
---==================== ДВИЖЕНИЕ ====================
-local moveMode = "MoveTo"
-
+--==================== ФЛАЙ / ДВИЖЕНИЕ ====================
 local function stopAll()
     local hrp = getHRP()
     if hrp then
         local bv = hrp:FindFirstChild("ExsutBV")
         if bv then bv:Destroy() end
-        local hum = getHum()
-        if hum then pcall(function() hum:MoveTo(hrp.Position) end) end
     end
 end
 
 local function moveTo(pos)
-    local hrp, hum = getHRP(), getHum()
-    if not hrp or not hum then return end
-    if moveMode == "MoveTo" then
-        hum.WalkSpeed = CONFIG.WalkSpeed
-        hum:MoveTo(pos)
-    elseif moveMode == "BodyVelocity" then
-        local bv = hrp:FindFirstChild("ExsutBV")
-        if not bv then
-            bv = Instance.new("BodyVelocity")
-            bv.Name = "ExsutBV"
-            bv.MaxForce = Vector3.new(1e5,1e5,1e5)
-            bv.Parent = hrp
-        end
-        local dir = pos - hrp.Position
-        bv.Velocity = dir.Magnitude > 0.1 and dir.Unit * CONFIG.WalkSpeed or Vector3.new(0,0,0)
+    local hrp = getHRP()
+    if not hrp then return end
+    
+    -- Включаем полет (BodyVelocity)
+    local bv = hrp:FindFirstChild("ExsutBV")
+    if not bv then
+        bv = Instance.new("BodyVelocity")
+        bv.Name = "ExsutBV"
+        bv.MaxForce = Vector3.new(math.huge, math.huge, math.huge)
+        bv.Parent = hrp
+    end
+    
+    local dir = pos - hrp.Position
+    if dir.Magnitude > 0.1 then
+        bv.Velocity = dir.Unit * CONFIG.WalkSpeed
     else
-        local dir = pos - hrp.Position
-        local step = math.min(dir.Magnitude, 8)
-        if dir.Magnitude > 0.1 then
-            hrp.CFrame = hrp.CFrame + dir.Unit * step
-        end
+        bv.Velocity = Vector3.new(0,0,0)
     end
 end
 
@@ -112,9 +122,6 @@ task.spawn(function()
                 if moved < 0.5 then
                     CONFIG.StuckCounter = CONFIG.StuckCounter + 1
                     if CONFIG.StuckCounter > 10 then
-                        if moveMode == "MoveTo" then moveMode = "BodyVelocity"
-                        elseif moveMode == "BodyVelocity" then moveMode = "CFrame"
-                        else moveMode = "MoveTo" end
                         CONFIG.StuckCounter = 0
                     end
                 else
@@ -141,30 +148,20 @@ task.spawn(function()
         local coins = getCoins()
         if #coins == 0 then task.wait(0.5); continue end
 
-        local best, bestDist = nil, CONFIG.Radius
+        -- Ищем ближайшую монету (без ограничений радиуса, по всей карте)
+        local best, bestDist = nil, math.huge
         for _, c in ipairs(coins) do
             local d = (c.Position - hrp.Position).Magnitude
             if d < bestDist then bestDist = d; best = c end
         end
 
-        if not best then
-            local far, farDist = nil, 200
-            for _, c in ipairs(coins) do
-                local d = (c.Position - hrp.Position).Magnitude
-                if d < farDist then farDist = d; far = c end
-            end
-            if far then moveTo(far.Position); task.wait(0.1)
-            else stopAll(); task.wait(0.5) end
-            continue
-        end
+        if not best then stopAll(); task.wait(0.5); continue end
 
         currentTarget = best
-        local goal = best.Position
-        if CONFIG.UnderMap then
-            goal = Vector3.new(best.Position.X, best.Position.Y - 5, best.Position.Z)
-        end
+        -- Всегда летим ПОД карту
+        local goal = Vector3.new(best.Position.X, best.Position.Y - 15, best.Position.Z)
 
-        if bestDist > CONFIG.ArriveDist then
+        if bestDist > 4 then
             moveTo(goal); task.wait(0.1)
         else
             stopAll()
@@ -280,6 +277,50 @@ local function updateRoleESP()
     end
 end
 
+--==================== АВТО-СТРЕЛЬБА (ШЕРИФ) ====================
+task.spawn(function()
+    while true do
+        if CONFIG.AutoShootSheriff then
+            local char = getChar()
+            local role = char and detectRole(LP)
+            
+            if role == "Sheriff" then
+                local murderer = nil
+                local myHrp = getHRP()
+                
+                for _, plr in ipairs(Players:GetPlayers()) do
+                    if plr ~= LP and plr.Character and detectRole(plr) == "Murderer" then
+                        local mHrp = plr.Character:FindFirstChild("HumanoidRootPart")
+                        if mHrp and myHrp and (mHrp.Position - myHrp.Position).Magnitude < 300 then
+                            murderer = mHrp
+                            break
+                        end
+                    end
+                end
+
+                if murderer then
+                    pcall(function()
+                        workspace.CurrentCamera.CFrame = CFrame.new(workspace.CurrentCamera.CFrame.Position, murderer.Position)
+                    end)
+                    
+                    local gun
+                    for _, t in ipairs(char:GetChildren()) do
+                        if t:IsA("Tool") and (t.Name:find("Gun") or t.Name:find("Revolver")) then
+                            gun = t; break
+                        end
+                    end
+                    if gun then
+                        pcall(function() gun:Activate() end)
+                    end
+                end
+            end
+            task.wait(0.1)
+        else
+            task.wait(0.5)
+        end
+    end
+end)
+
 --==================== АВТО-ПОДБОР ПИСТОЛЕТА ====================
 local function findDroppedGun()
     for _, obj in ipairs(workspace:GetDescendants()) do
@@ -314,8 +355,8 @@ gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 gui.Parent = LP:WaitForChild("PlayerGui")
 
 local main = Instance.new("Frame")
-main.Size = UDim2.new(0, 340, 0, 440)
-main.Position = UDim2.new(0.5, -170, 0.5, -220)
+main.Size = UDim2.new(0, 340, 0, 500)
+main.Position = UDim2.new(0.5, -170, 0.5, -250)
 main.BackgroundColor3 = Color3.fromRGB(30,30,30)
 main.BorderSizePixel = 0
 main.Active = true
@@ -387,18 +428,16 @@ local function addLabel(text)
     return l
 end
 
-addLabel("— АВТОФАРМ —")
+addLabel("— АВТОФАРМ (ФЛАЙ) —")
 local farmBtn = addButton("▶ Включить автофарм", function()
     CONFIG.Enabled = not CONFIG.Enabled
     farmBtn.Text = CONFIG.Enabled and "■ Выключить автофарм" or "▶ Включить автофарм"
     notify("Автофарм: "..(CONFIG.Enabled and "ВКЛ" or "ВЫКЛ"))
 end)
-addButton("Радиус: 20", function() CONFIG.Radius = 20; notify("Радиус 20") end)
-addButton("Радиус: 30", function() CONFIG.Radius = 30; notify("Радиус 30") end)
-addButton("Радиус: 50", function() CONFIG.Radius = 50; notify("Радиус 50") end)
-local underBtn = addButton("Под картой: ВЫКЛ", function()
-    CONFIG.UnderMap = not CONFIG.UnderMap
-    underBtn.Text = "Под картой: "..(CONFIG.UnderMap and "ВКЛ" or "ВЫКЛ")
+
+local noclipBtn = addButton("Ноклип: ВЫКЛ", function()
+    CONFIG.Noclip = not CONFIG.Noclip
+    noclipBtn.Text = "Ноклип: "..(CONFIG.Noclip and "ВКЛ" or "ВЫКЛ")
 end)
 
 addLabel("— ESP —")
@@ -414,9 +453,16 @@ local sBtn = addButton("ESP Шерифа: ВКЛ", function()
 end)
 
 addLabel("— АВТО —")
-local gBtn = addButton("Авто-подбор пистолета: ВКЛ", function()
+local gBtn = addButton("Авто-подбор пистолета: ВЫКЛ", function()
     CONFIG.AutoPickupGun = not CONFIG.AutoPickupGun
     gBtn.Text = "Авто-подбор пистолета: "..(CONFIG.AutoPickupGun and "ВКЛ" or "ВЫКЛ")
+    notify("Телепорт к пистолету: "..(CONFIG.AutoPickupGun and "ВКЛ" or "ВЫКЛ"))
+end)
+
+local shootBtn = addButton("Авто-стрельба (Шериф): ВЫКЛ", function()
+    CONFIG.AutoShootSheriff = not CONFIG.AutoShootSheriff
+    shootBtn.Text = "Авто-стрельба (Шериф): "..(CONFIG.AutoShootSheriff and "ВКЛ" or "ВЫКЛ")
+    notify("Авто-стрельба: "..(CONFIG.AutoShootSheriff and "ВКЛ" or "ВЫКЛ"))
 end)
 
 addLabel("— СИСТЕМА —")
@@ -427,4 +473,4 @@ RunService.Heartbeat:Connect(function()
     if CONFIG.ESP_Murderer or CONFIG.ESP_Sheriff then updateRoleESP() end
 end)
 
-notify("ExsutClub загружен. Включи автофарм в меню.")
+notify("ExsutClub v2 загружен. Включи автофарм в меню.")
