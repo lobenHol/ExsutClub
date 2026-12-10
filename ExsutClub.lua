@@ -1,5 +1,5 @@
 --============================================================
--- ExsutClub v4 ULTIMATE (Fly/TP + Speed Slider + Anti-AC)
+-- ExsutClub v6 NEW YEAR EDITION (Drag Mini-Btn + Layout Fix)
 --============================================================
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
@@ -8,7 +8,7 @@ local TweenService = game:GetService("TweenService")
 local LP = Players.LocalPlayer
 
 local CONFIG = {
-    Mode = "None", -- "Fly" или "TP"
+    Mode = "None",
     FarmSpeed = 50,
     AutoRespawn = true,
     MaxCoins = 50,
@@ -37,7 +37,6 @@ end)
 local function getCoins()
     local list = {}
     for _, obj in ipairs(workspace:GetDescendants()) do
-        -- Ищем по имени Coin или Coins, а также по классу MeshPart (часто монеты это меши)
         if obj.Name:lower():find("coin") and (obj:IsA("BasePart") or obj:IsA("Model")) then
             local part = obj:IsA("BasePart") and obj or obj:FindFirstChildWhichIsA("BasePart")
             if part then table.insert(list, part) end
@@ -46,7 +45,7 @@ local function getCoins()
     return list
 end
 
---==================== ДВИЖЕНИЕ (FLY) ====================
+--==================== ДВИЖЕНИЕ ====================
 local function startFly(hrp)
     local bv = hrp:FindFirstChild("ExsutFly")
     if not bv then
@@ -79,7 +78,7 @@ local function stopFly()
     end
 end
 
---==================== ОСНОВНОЙ ЦИКЛ ====================
+--==================== ЛОГИКА ФАРМА ====================
 task.spawn(function()
     while true do
         local hrp = getHRP()
@@ -97,12 +96,11 @@ task.spawn(function()
                     task.wait(0.1)
                 elseif CONFIG.Mode == "TP" then
                     stopFly()
-                    -- Плавный телепорт (Tween) чтобы античит не спалил
                     pcall(function()
-                        local tween = TweenService:Create(hrp, TweenInfo.new(0.2, Enum.EasingStyle.Linear), {CFrame = CFrame.new(best.Position + Vector3.new(0, 2, 0))})
+                        local tween = TweenService:Create(hrp, TweenInfo.new(0.15, Enum.EasingStyle.Linear), {CFrame = CFrame.new(best.Position + Vector3.new(0, 2, 0))})
                         tween:Play()
                     end)
-                    task.wait(0.25) -- Ждем, пока долетит
+                    task.wait(0.2)
                 end
             else
                 task.wait(0.5)
@@ -114,14 +112,13 @@ task.spawn(function()
     end
 end)
 
---==================== АНТИ-АФК / АНТИ-КИК ====================
+--==================== АНТИ-АФК ====================
 task.spawn(function()
     while true do
-        task.wait(30) -- Каждые 30 секунд
+        task.wait(30)
         if CONFIG.AntiAFK then
             local hum = getHum()
             if hum then
-                -- Фейковое движение и прыжок, чтобы сервер думал, что мы активны
                 pcall(function()
                     hum:Move(Vector3.new(math.random(-1,1), 0, math.random(-1,1)), Vector3.new(0,0,0))
                     hum.Jump = true
@@ -131,7 +128,7 @@ task.spawn(function()
     end
 end)
 
---==================== РЕСПАВН (50 монет) ====================
+--==================== РЕСПАВН ====================
 task.spawn(function()
     while true do
         task.wait(1)
@@ -141,7 +138,7 @@ task.spawn(function()
             if cv and cv.Value >= CONFIG.MaxCoins then
                 local hum = getHum()
                 if hum then
-                    hum.Health = 0 -- Умираем, чтобы не мешать
+                    hum.Health = 0
                     task.wait(1)
                 end
             end
@@ -203,7 +200,7 @@ local function updateESP()
 end
 RunService.Heartbeat:Connect(updateESP)
 
---==================== СЕКСУАЛЬНЫЙ UI ====================
+--==================== НОВОГОДНЕЕ МЕНЮ ====================
 local gui = Instance.new("ScreenGui")
 gui.Name = "ExsutClubUI"
 gui.ResetOnSpawn = false
@@ -211,49 +208,61 @@ gui.IgnoreGuiInset = true
 gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 gui.Parent = LP:WaitForChild("PlayerGui")
 
--- Мини-кнопка
+-- Мини-кнопка (Теперь по центру сверху и перетаскиваемая)
 local miniBtn = Instance.new("TextButton")
-miniBtn.Size = UDim2.new(0, 130, 0, 35)
-miniBtn.Position = UDim2.new(0, 10, 0, 10)
+miniBtn.Size = UDim2.new(0, 120, 0, 35)
+miniBtn.Position = UDim2.new(0.5, -60, 0, 10) -- По центру сверху
 miniBtn.BackgroundColor3 = Color3.fromRGB(180, 0, 0)
-miniBtn.Text = "ExsutClub"
+miniBtn.Text = "❄ ExsutClub"
 miniBtn.TextColor3 = Color3.fromRGB(255,255,255)
 miniBtn.Font = Enum.Font.GothamBold
+miniBtn.TextSize = 14
 miniBtn.Visible = false
+miniBtn.Active = true
+miniBtn.Draggable = true -- Включаем перетаскивание!
 miniBtn.Parent = gui
 Instance.new("UICorner", miniBtn).CornerRadius = UDim.new(0, 6)
+local miniStroke = Instance.new("UIStroke", miniBtn)
+miniStroke.Color = Color3.fromRGB(255, 255, 255)
+miniStroke.Thickness = 1
 
 -- Главное окно
 local main = Instance.new("Frame")
-main.Size = UDim2.new(0, 500, 0, 400)
-main.Position = UDim2.new(0.5, -250, 0.5, -200)
-main.BackgroundColor3 = Color3.fromRGB(20, 20, 25) -- Темный премиум фон
+main.Size = UDim2.new(0, 480, 0, 380)
+main.Position = UDim2.new(0.5, -240, 0.5, -190)
+main.BackgroundColor3 = Color3.fromRGB(15, 15, 20)
 main.BorderSizePixel = 0
 main.Active = true
 main.Draggable = true
+main.ClipsDescendants = true
 main.Parent = gui
 Instance.new("UICorner", main).CornerRadius = UDim.new(0, 10)
 local stroke = Instance.new("UIStroke", main)
-stroke.Color = Color3.fromRGB(180, 0, 0) -- Красная обводка
+stroke.Color = Color3.fromRGB(200, 20, 20)
 stroke.Thickness = 2
+
+-- Фон (4-е фото)
+local bgImage = Instance.new("ImageLabel")
+bgImage.Size = UDim2.new(1, 0, 1, 0)
+bgImage.BackgroundTransparency = 1
+bgImage.Image = "rbxassetid://73263489109740"
+bgImage.ImageTransparency = 0.3
+bgImage.ScaleType = Enum.ScaleType.Crop
+bgImage.Parent = main
 
 -- Верхняя панель
 local topBar = Instance.new("Frame")
 topBar.Size = UDim2.new(1, 0, 0, 45)
 topBar.BackgroundColor3 = Color3.fromRGB(25, 25, 30)
+topBar.BackgroundTransparency = 0.2
 topBar.BorderSizePixel = 0
 topBar.Parent = main
 Instance.new("UICorner", topBar).CornerRadius = UDim.new(0, 10)
-local line = Instance.new("Frame", topBar)
-line.Size = UDim2.new(1, 0, 0, 1)
-line.Position = UDim2.new(0, 0, 1, -1)
-line.BackgroundColor3 = Color3.fromRGB(180, 0, 0)
-line.BorderSizePixel = 0
 
 local title = Instance.new("TextLabel")
 title.Size = UDim2.new(1, -80, 1, 0)
 title.BackgroundTransparency = 1
-title.Text = "EXSUT CLUB | Premium"
+title.Text = "❄ EXSUT CLUB | Winter Edition ❄"
 title.TextColor3 = Color3.fromRGB(255,255,255)
 title.Font = Enum.Font.GothamBlack
 title.TextSize = 16
@@ -281,17 +290,18 @@ miniBtn.MouseButton1Click:Connect(function()
     main.Visible = true
 end)
 
--- Левое меню (Вкладки)
+-- Левое меню
 local sideBar = Instance.new("Frame")
 sideBar.Size = UDim2.new(0, 130, 1, -55)
 sideBar.Position = UDim2.new(0, 10, 0, 50)
 sideBar.BackgroundColor3 = Color3.fromRGB(25, 25, 30)
+sideBar.BackgroundTransparency = 0.5
 sideBar.BorderSizePixel = 0
 sideBar.Parent = main
 Instance.new("UICorner", sideBar).CornerRadius = UDim.new(0, 6)
 
 local sideList = Instance.new("UIListLayout", sideBar)
-sideList.Padding = UDim.new(0, 5)
+sideList.Padding = UDim.new(0, 8)
 sideList.HorizontalAlignment = Enum.HorizontalAlignment.Center
 sideList.SortOrder = Enum.SortOrder.LayoutOrder
 
@@ -302,7 +312,7 @@ content.Position = UDim2.new(0, 145, 0, 50)
 content.BackgroundTransparency = 1
 content.Parent = main
 
--- Элементы
+-- Элементы UI (С исправленным LayoutOrder)
 local function createToggle(parent, text, defaultState, callback)
     local frame = Instance.new("Frame")
     frame.Size = UDim2.new(1, 0, 0, 35)
@@ -313,7 +323,7 @@ local function createToggle(parent, text, defaultState, callback)
     lbl.Size = UDim2.new(0, 200, 1, 0)
     lbl.BackgroundTransparency = 1
     lbl.Text = text
-    lbl.TextColor3 = Color3.fromRGB(200, 200, 200)
+    lbl.TextColor3 = Color3.fromRGB(220, 220, 220)
     lbl.Font = Enum.Font.Gotham
     lbl.TextSize = 14
     lbl.TextXAlignment = Enum.TextXAlignment.Left
@@ -322,7 +332,8 @@ local function createToggle(parent, text, defaultState, callback)
     local btn = Instance.new("TextButton")
     btn.Size = UDim2.new(0, 60, 0, 24)
     btn.Position = UDim2.new(1, -60, 0, 5)
-    btn.BackgroundColor3 = defaultState and Color3.fromRGB(180, 0, 0) or Color3.fromRGB(60, 60, 60)
+    btn.BackgroundColor3 = defaultState and Color3.fromRGB(200, 20, 20) or Color3.fromRGB(60, 60, 60)
+    btn.BackgroundTransparency = 0.3
     btn.Text = defaultState and "ВКЛ" or "ВЫКЛ"
     btn.TextColor3 = Color3.new(1,1,1)
     btn.Font = Enum.Font.GothamBold
@@ -332,7 +343,7 @@ local function createToggle(parent, text, defaultState, callback)
 
     btn.MouseButton1Click:Connect(function()
         defaultState = not defaultState
-        TweenService:Create(btn, TweenInfo.new(0.2), {BackgroundColor3 = defaultState and Color3.fromRGB(180, 0, 0) or Color3.fromRGB(60, 60, 60)}):Play()
+        TweenService:Create(btn, TweenInfo.new(0.2), {BackgroundColor3 = defaultState and Color3.fromRGB(200, 20, 20) or Color3.fromRGB(60, 60, 60)}):Play()
         btn.Text = defaultState and "ВКЛ" or "ВЫКЛ"
         callback(defaultState)
     end)
@@ -348,7 +359,7 @@ local function createSlider(parent, text, min, max, default, callback)
     lbl.Size = UDim2.new(1, 0, 0, 20)
     lbl.BackgroundTransparency = 1
     lbl.Text = text..": "..default
-    lbl.TextColor3 = Color3.fromRGB(200, 200, 200)
+    lbl.TextColor3 = Color3.fromRGB(220, 220, 220)
     lbl.Font = Enum.Font.Gotham
     lbl.TextSize = 13
     lbl.TextXAlignment = Enum.TextXAlignment.Left
@@ -364,7 +375,7 @@ local function createSlider(parent, text, min, max, default, callback)
 
     local fill = Instance.new("Frame")
     fill.Size = UDim2.new((default - min)/(max - min), 0, 1, 0)
-    fill.BackgroundColor3 = Color3.fromRGB(180, 0, 0)
+    fill.BackgroundColor3 = Color3.fromRGB(200, 20, 20)
     fill.BorderSizePixel = 0
     fill.Parent = bar
     Instance.new("UICorner", fill).CornerRadius = UDim.new(1, 0)
@@ -400,19 +411,13 @@ local tabFarm = Instance.new("Frame")
 tabFarm.Size = UDim2.new(1, 0, 1, 0)
 tabFarm.BackgroundTransparency = 1
 tabFarm.Parent = content
+local farmLayout = Instance.new("UIListLayout", tabFarm)
+farmLayout.Padding = UDim.new(0, 8)
+farmLayout.SortOrder = Enum.SortOrder.LayoutOrder
 
-createToggle(tabFarm, "Автофарм Полёт (Fly)", false, function(state) 
-    CONFIG.Mode = state and "Fly" or "None"
-end)
-
-createToggle(tabFarm, "Автофарм Телепорт (TP)", false, function(state) 
-    CONFIG.Mode = state and "TP" or "None"
-end)
-
-createSlider(tabFarm, "Скорость", 10, 100, 50, function(val) 
-    CONFIG.FarmSpeed = val 
-end)
-
+createToggle(tabFarm, "Автофарм Полёт (Fly)", false, function(state) CONFIG.Mode = state and "Fly" or "None" end)
+createToggle(tabFarm, "Автофарм Телепорт (TP)", false, function(state) CONFIG.Mode = state and "TP" or "None" end)
+createSlider(tabFarm, "Скорость", 10, 100, 50, function(val) CONFIG.FarmSpeed = val end)
 createToggle(tabFarm, "Авто-респавн (50 монет)", true, function(state) CONFIG.AutoRespawn = state end)
 
 -- ВКЛАДКА: ВИЗУАЛ
@@ -421,6 +426,9 @@ tabESP.Size = UDim2.new(1, 0, 1, 0)
 tabESP.BackgroundTransparency = 1
 tabESP.Visible = false
 tabESP.Parent = content
+local espLayout = Instance.new("UIListLayout", tabESP)
+espLayout.Padding = UDim.new(0, 8)
+espLayout.SortOrder = Enum.SortOrder.LayoutOrder
 
 createToggle(tabESP, "ESP Убийцы", true, function(state) CONFIG.ESP_Murderer = state end)
 createToggle(tabESP, "ESP Шерифа", true, function(state) CONFIG.ESP_Sheriff = state end)
@@ -432,6 +440,9 @@ tabMisc.Size = UDim2.new(1, 0, 1, 0)
 tabMisc.BackgroundTransparency = 1
 tabMisc.Visible = false
 tabMisc.Parent = content
+local miscLayout = Instance.new("UIListLayout", tabMisc)
+miscLayout.Padding = UDim.new(0, 8)
+miscLayout.SortOrder = Enum.SortOrder.LayoutOrder
 
 createToggle(tabMisc, "Анти-АФК (Anti-AFK)", true, function(state) CONFIG.AntiAFK = state end)
 
@@ -440,6 +451,7 @@ local function addSideBtn(text, frameToOpen)
     local b = Instance.new("TextButton")
     b.Size = UDim2.new(0, 110, 0, 30)
     b.BackgroundColor3 = Color3.fromRGB(35, 35, 40)
+    b.BackgroundTransparency = 0.4
     b.Text = text
     b.TextColor3 = Color3.new(1,1,1)
     b.Font = Enum.Font.GothamBold
@@ -459,4 +471,4 @@ addSideBtn("Автофарм", tabFarm)
 addSideBtn("Визуал", tabESP)
 addSideBtn("Миск", tabMisc)
 
-notify("ExsutClub v4 Premium загружен!")
+print("ExsutClub v6 Winter Edition загружен!")
