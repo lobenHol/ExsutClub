@@ -1,5 +1,5 @@
 --============================================================
--- ExsutClub v7 WINTER EDITION (Fast TP + Blue Glow + BG Image)
+-- ExsutClub v9 WINTER EDITION (True Fast Fly + BG)
 --============================================================
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
@@ -24,11 +24,13 @@ local function getHum() local c = getChar(); return c and c:FindFirstChildOfClas
 
 --==================== НОКЛИП ====================
 RunService.Stepped:Connect(function()
-    if not CONFIG.Noclip then return end
-    local char = getChar()
-    if char then
-        for _, p in ipairs(char:GetDescendants()) do
-            if p:IsA("BasePart") and p.CanCollide then p.CanCollide = false end
+    -- Включаем ноклип, если он включен в меню ИЛИ если выбран быстрый фарм
+    if CONFIG.Noclip or CONFIG.Mode == "FastFly" then
+        local char = getChar()
+        if char then
+            for _, p in ipairs(char:GetDescendants()) do
+                if p:IsA("BasePart") and p.CanCollide then p.CanCollide = false end
+            end
         end
     end
 end)
@@ -46,7 +48,7 @@ local function getCoins()
 end
 
 --==================== ЛОГИКА ФАРМА ====================
-local function startFly(hrp)
+local function startFly(hrp, speed)
     local bv = hrp:FindFirstChild("ExsutFly")
     if not bv then
         bv = Instance.new("BodyVelocity")
@@ -63,7 +65,7 @@ local function startFly(hrp)
         end
         if best then
             local dir = (best.Position - hrp.Position).Unit
-            bv.Velocity = dir * CONFIG.FarmSpeed
+            bv.Velocity = dir * speed
         end
     else
         bv.Velocity = Vector3.new(0,0,0)
@@ -91,7 +93,7 @@ task.spawn(function()
 
             if best then
                 if CONFIG.Mode == "Fly" then
-                    startFly(hrp)
+                    startFly(hrp, CONFIG.FarmSpeed)
                     task.wait(0.1)
                 elseif CONFIG.Mode == "TP" then
                     stopFly()
@@ -100,11 +102,9 @@ task.spawn(function()
                         tween:Play()
                     end)
                     task.wait(0.2)
-                elseif CONFIG.Mode == "FastTP" then
-                    stopFly()
-                    pcall(function()
-                        hrp.CFrame = CFrame.new(best.Position + Vector3.new(0, 2, 0))
-                    end)
+                elseif CONFIG.Mode == "FastFly" then
+                    -- Быстрый полет в 2 раза быстрее (скорость 150) + сквозь стены
+                    startFly(hrp, 150)
                     task.wait(0.05)
                 end
             else
@@ -228,7 +228,7 @@ miniBtn.Draggable = true
 miniBtn.Parent = gui
 Instance.new("UICorner", miniBtn).CornerRadius = UDim.new(0, 6)
 local miniStroke = Instance.new("UIStroke", miniBtn)
-miniStroke.Color = Color3.fromRGB(50, 200, 255) -- Голубая обводка
+miniStroke.Color = Color3.fromRGB(50, 200, 255)
 miniStroke.Thickness = 2
 
 -- Главное окно
@@ -236,7 +236,6 @@ local main = Instance.new("Frame")
 main.Size = UDim2.new(0, 480, 0, 380)
 main.Position = UDim2.new(0.5, -240, 0.5, -190)
 main.BackgroundColor3 = Color3.fromRGB(15, 15, 20)
-main.BackgroundTransparency = 0.4 -- Прозрачный фон самого окна
 main.BorderSizePixel = 0
 main.Active = true
 main.Draggable = true
@@ -244,17 +243,26 @@ main.ClipsDescendants = true
 main.Parent = gui
 Instance.new("UICorner", main).CornerRadius = UDim.new(0, 10)
 local stroke = Instance.new("UIStroke", main)
-stroke.Color = Color3.fromRGB(50, 200, 255) -- Голубая обводка
+stroke.Color = Color3.fromRGB(50, 200, 255)
 stroke.Thickness = 2
 
--- Фон (Картинка)
+-- ФОН (Зимняя картинка, одобренная Roblox)
 local bgImage = Instance.new("ImageLabel")
 bgImage.Size = UDim2.new(1, 0, 1, 0)
 bgImage.BackgroundTransparency = 1
-bgImage.Image = "rbxassetid://73263489109740" -- Твоя картинка
-bgImage.ImageTransparency = 0.2
+bgImage.Image = "rbxassetid://137540618822053" -- Зимний лес
+bgImage.ImageTransparency = 0.1
 bgImage.ScaleType = Enum.ScaleType.Crop
 bgImage.Parent = main
+
+-- Затемнение для читаемости
+local bgDark = Instance.new("Frame")
+bgDark.Size = UDim2.new(1, 0, 1, 0)
+bgDark.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
+bgDark.BackgroundTransparency = 0.6
+bgDark.BorderSizePixel = 0
+bgDark.Parent = main
+Instance.new("UICorner", bgDark).CornerRadius = UDim.new(0, 10)
 
 -- Верхняя панель
 local topBar = Instance.new("Frame")
@@ -340,7 +348,7 @@ local function createToggle(parent, text, defaultState, callback)
     btn.Size = UDim2.new(0, 60, 0, 24)
     btn.Position = UDim2.new(1, -60, 0, 5)
     btn.BackgroundColor3 = defaultState and Color3.fromRGB(200, 20, 20) or Color3.fromRGB(60, 60, 60)
-    btn.BackgroundTransparency = 0.4 -- Прозрачные кнопки
+    btn.BackgroundTransparency = 0.4
     btn.Text = defaultState and "ВКЛ" or "ВЫКЛ"
     btn.TextColor3 = Color3.new(1,1,1)
     btn.Font = Enum.Font.GothamBold
@@ -383,7 +391,7 @@ local function createSlider(parent, text, min, max, default, callback)
 
     local fill = Instance.new("Frame")
     fill.Size = UDim2.new((default - min)/(max - min), 0, 1, 0)
-    fill.BackgroundColor3 = Color3.fromRGB(50, 200, 255) -- Голубая полоска
+    fill.BackgroundColor3 = Color3.fromRGB(50, 200, 255)
     fill.BorderSizePixel = 0
     fill.Parent = bar
     Instance.new("UICorner", fill).CornerRadius = UDim.new(1, 0)
@@ -425,8 +433,7 @@ farmLayout.SortOrder = Enum.SortOrder.LayoutOrder
 
 createToggle(tabFarm, "Автофарм Полёт (Fly)", false, function(state) CONFIG.Mode = state and "Fly" or "None" end)
 createToggle(tabFarm, "Автофарм Телепорт (TP)", false, function(state) CONFIG.Mode = state and "TP" or "None" end)
--- НОВАЯ КНОПКА
-createToggle(tabFarm, "Быстрый фарм (Fast TP)", false, function(state) CONFIG.Mode = state and "FastTP" or "None" end)
+createToggle(tabFarm, "Быстрый полёт (Fast Fly)", false, function(state) CONFIG.Mode = state and "FastFly" or "None" end)
 createSlider(tabFarm, "Скорость", 10, 100, 50, function(val) CONFIG.FarmSpeed = val end)
 createToggle(tabFarm, "Авто-респавн (50 монет)", true, function(state) CONFIG.AutoRespawn = state end)
 
@@ -456,7 +463,7 @@ miscLayout.SortOrder = Enum.SortOrder.LayoutOrder
 
 createToggle(tabMisc, "Анти-АФК (Anti-AFK)", true, function(state) CONFIG.AntiAFK = state end)
 
--- Кнопки навигации (Прозрачные)
+-- Кнопки навигации
 local function addSideBtn(text, frameToOpen)
     local b = Instance.new("TextButton")
     b.Size = UDim2.new(0, 110, 0, 30)
@@ -481,4 +488,4 @@ addSideBtn("Автофарм", tabFarm)
 addSideBtn("Визуал", tabESP)
 addSideBtn("Миск", tabMisc)
 
-print("ExsutClub v7 Winter Edition загружен!")
+print("ExsutClub v9 Winter Edition загружен!")
