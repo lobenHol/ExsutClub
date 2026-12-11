@@ -1,5 +1,5 @@
 --============================================================
--- ExsutClub v12 PREMIUM (Aimbot + Fixed Atmosphere + Neon UI)
+-- ExsutClub v13 (Fixed Headless, Korblox, Noclip, Night)
 --============================================================
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
@@ -11,8 +11,6 @@ local LP = Players.LocalPlayer
 local CONFIG = {
     Mode = "None",
     FarmSpeed = 50,
-    AutoRespawn = true,
-    MaxCoins = 50,
     Noclip = false,
     ESP_Highlight = true,
     AntiAFK = true,
@@ -20,9 +18,10 @@ local CONFIG = {
     NightSaturn = false,
     LowGfx = false,
     BigGfx = false,
+    FakeHeadless = false,
     FakeKorblox = false,
     Aimbot = false,
-    AimbotTarget = "Murderer", -- "Murderer" или "Sheriff"
+    AimbotTarget = "Murderer",
 }
 
 local function getChar() return LP.Character end
@@ -42,10 +41,7 @@ local function toggleSnow(state)
             snowParticles.SpreadAngle = Vector2.new(0, 360)
             snowParticles.Size = NumberSequence.new(0.5)
             snowParticles.Transparency = NumberSequence.new(0.5)
-            snowParticles.Enabled = true
-            
-            local attachment = Instance.new("Attachment")
-            attachment.Parent = workspace.CurrentCamera
+            local attachment = Instance.new("Attachment", workspace.CurrentCamera)
             snowParticles.Parent = attachment
         end
         snowParticles.Enabled = true
@@ -56,17 +52,18 @@ end
 
 local function toggleNightSaturn(state)
     if state then
+        -- Ночь без черной карты
         Lighting.ClockTime = 0
-        Lighting.Ambient = Color3.fromRGB(20, 20, 30)
-        Lighting.OutdoorAmbient = Color3.fromRGB(10, 10, 20)
-        Lighting.Brightness = 0.5
+        Lighting.Brightness = 1
+        Lighting.Ambient = Color3.fromRGB(80, 80, 100)
+        Lighting.OutdoorAmbient = Color3.fromRGB(80, 80, 100)
         
         local saturn = LP:WaitForChild("PlayerGui"):FindFirstChild("SaturnGui")
         if not saturn then
             saturn = Instance.new("ImageLabel")
             saturn.Name = "SaturnGui"
-            saturn.Size = UDim2.new(0, 250, 0, 250)
-            saturn.Position = UDim2.new(0.8, 0, 0.1, 0)
+            saturn.Size = UDim2.new(0, 300, 0, 300)
+            saturn.Position = UDim2.new(0.7, 0, 0.1, 0)
             saturn.BackgroundTransparency = 1
             saturn.Image = "rbxassetid://175154589"
             saturn.Parent = LP:WaitForChild("PlayerGui")
@@ -74,9 +71,9 @@ local function toggleNightSaturn(state)
         saturn.Visible = true
     else
         Lighting.ClockTime = 14
+        Lighting.Brightness = 2
         Lighting.Ambient = Color3.fromRGB(70, 70, 70)
         Lighting.OutdoorAmbient = Color3.fromRGB(128, 128, 128)
-        Lighting.Brightness = 1
         local saturn = LP:WaitForChild("PlayerGui"):FindFirstChild("SaturnGui")
         if saturn then saturn.Visible = false end
     end
@@ -92,7 +89,6 @@ local function toggleLowGfx(state)
             end
         end
         Lighting.GlobalShadows = false
-        Lighting.FogEnd = 1000
     end
 end
 
@@ -108,7 +104,23 @@ local function toggleBigGfx(state)
     end
 end
 
---==================== ФЕЙК КОРОБЛОКС ====================
+--==================== ФЕЙК СКИНЫ ====================
+local function toggleFakeHeadless(state)
+    local char = getChar()
+    if not char then return end
+    local head = char:FindFirstChild("Head")
+    if head then
+        head.Transparency = state and 1 or 0
+        local face = head:FindFirstChild("face")
+        if face then face.Transparency = state and 1 or 0 end
+    end
+    for _, v in ipairs(char:GetChildren()) do
+        if v:IsA("Accessory") and (v.Name:find("Hair") or v.Name:find("Hat")) then
+            v:Destroy()
+        end
+    end
+end
+
 local function toggleFakeKorblox(state)
     local char = getChar()
     if not char then return end
@@ -117,13 +129,15 @@ local function toggleFakeKorblox(state)
         if state then
             if leg:IsA("MeshPart") then
                 leg.TextureID = "rbxassetid://171195897"
-            elseif leg:IsA("BasePart") then
+            else
+                -- R6
+                leg.Material = Enum.Material.Plastic
                 leg.Color = Color3.fromRGB(255, 0, 0)
             end
         else
             if leg:IsA("MeshPart") then
                 leg.TextureID = ""
-            elseif leg:IsA("BasePart") then
+            else
                 leg.Color = Color3.fromRGB(255, 204, 0)
             end
         end
@@ -172,7 +186,6 @@ local function updateESP()
     end
 end
 
--- Аимбот
 RunService.RenderStepped:Connect(function()
     if not CONFIG.Aimbot then return end
     local myHrp = getHRP()
@@ -315,21 +328,6 @@ local stroke = Instance.new("UIStroke", main)
 stroke.Color = Color3.fromRGB(0, 170, 255)
 stroke.Thickness = 2
 
--- Снежинки в углах
-local function addSnowCorner(pos, rot)
-    local snow = Instance.new("ImageLabel", main)
-    snow.Size = UDim2.new(0, 80, 0, 80)
-    snow.Position = pos
-    snow.BackgroundTransparency = 1
-    snow.Image = "rbxassetid://241614153"
-    snow.ImageColor3 = Color3.fromRGB(0, 170, 255)
-    snow.Rotation = rot
-end
-addSnowCorner(UDim2.new(0, -20, 0, -20), 0)
-addSnowCorner(UDim2.new(1, -60, 0, -20), 45)
-addSnowCorner(UDim2.new(0, -20, 1, -60), -45)
-addSnowCorner(UDim2.new(1, -60, 1, -60), 90)
-
 local topBar = Instance.new("Frame")
 topBar.Size = UDim2.new(1, 0, 0, 45)
 topBar.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
@@ -435,11 +433,13 @@ tabVisual.Visible = false
 Instance.new("UIListLayout", tabVisual).Padding = UDim.new(0, 8)
 
 createToggle(tabVisual, "ESP Подсветка", true, function(state) CONFIG.ESP_Highlight = state end)
+createToggle(tabVisual, "Ноклип", false, function(state) CONFIG.Noclip = state end)
+createToggle(tabVisual, "Фейк Headless", false, function(state) CONFIG.FakeHeadless = state; toggleFakeHeadless(state) end)
 createToggle(tabVisual, "Фейк Korblox", false, function(state) CONFIG.FakeKorblox = state; toggleFakeKorblox(state) end)
 createToggle(tabVisual, "Аимбот на Убийцу", false, function(state) CONFIG.Aimbot = state; CONFIG.AimbotTarget = "Murderer" end)
 createToggle(tabVisual, "Аимбот на Шерифа", false, function(state) CONFIG.Aimbot = state; CONFIG.AimbotTarget = "Sheriff" end)
 
--- ВКЛАДКА: АТМОСФЕРА И ГРАФИКА
+-- ВКЛАДКА: АТМОСФЕРА
 local tabMisc = Instance.new("Frame", content)
 tabMisc.Size = UDim2.new(1, 0, 1, 0)
 tabMisc.BackgroundTransparency = 1
@@ -479,4 +479,4 @@ addSideBtn("Атмосфера", tabMisc)
 
 RunService.Heartbeat:Connect(function() if CONFIG.ESP_Highlight then updateESP() end end)
 
-print("ExsutClub v12 Premium загружен!")
+print("ExsutClub v13 загружен!")
