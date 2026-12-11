@@ -1,5 +1,5 @@
 --============================================================
--- ExsutClub v11 MEGA WINTER (Weapons + Highlight ESP + GFX)
+-- ExsutClub v12 PREMIUM (Aimbot + Fixed Atmosphere + Neon UI)
 --============================================================
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
@@ -20,8 +20,9 @@ local CONFIG = {
     NightSaturn = false,
     LowGfx = false,
     BigGfx = false,
-    FakeHeadless = false,
     FakeKorblox = false,
+    Aimbot = false,
+    AimbotTarget = "Murderer", -- "Murderer" или "Sheriff"
 }
 
 local function getChar() return LP.Character end
@@ -35,13 +36,16 @@ local function toggleSnow(state)
         if not snowParticles then
             snowParticles = Instance.new("ParticleEmitter")
             snowParticles.Texture = "rbxassetid://241614153"
-            snowParticles.Rate = 200
-            snowParticles.Lifetime = NumberRange.new(5, 10)
-            snowParticles.Speed = NumberRange.new(2, 5)
+            snowParticles.Rate = 100
+            snowParticles.Lifetime = NumberRange.new(10, 20)
+            snowParticles.Speed = NumberRange.new(5, 10)
             snowParticles.SpreadAngle = Vector2.new(0, 360)
             snowParticles.Size = NumberSequence.new(0.5)
             snowParticles.Transparency = NumberSequence.new(0.5)
-            local attachment = Instance.new("Attachment", workspace.CurrentCamera)
+            snowParticles.Enabled = true
+            
+            local attachment = Instance.new("Attachment")
+            attachment.Parent = workspace.CurrentCamera
             snowParticles.Parent = attachment
         end
         snowParticles.Enabled = true
@@ -50,26 +54,31 @@ local function toggleSnow(state)
     end
 end
 
-local saturnGui
 local function toggleNightSaturn(state)
     if state then
-        Lighting.TimeOfDay = "00:00:00"
-        Lighting.Ambient = Color3.fromRGB(50, 50, 80)
-        Lighting.OutdoorAmbient = Color3.fromRGB(30, 30, 60)
-        if not saturnGui then
-            saturnGui = Instance.new("ImageLabel")
-            saturnGui.Size = UDim2.new(0, 200, 0, 200)
-            saturnGui.Position = UDim2.new(0.7, 0, 0.1, 0)
-            saturnGui.BackgroundTransparency = 1
-            saturnGui.Image = "rbxassetid://175154589"
-            saturnGui.Parent = LP:WaitForChild("PlayerGui")
+        Lighting.ClockTime = 0
+        Lighting.Ambient = Color3.fromRGB(20, 20, 30)
+        Lighting.OutdoorAmbient = Color3.fromRGB(10, 10, 20)
+        Lighting.Brightness = 0.5
+        
+        local saturn = LP:WaitForChild("PlayerGui"):FindFirstChild("SaturnGui")
+        if not saturn then
+            saturn = Instance.new("ImageLabel")
+            saturn.Name = "SaturnGui"
+            saturn.Size = UDim2.new(0, 250, 0, 250)
+            saturn.Position = UDim2.new(0.8, 0, 0.1, 0)
+            saturn.BackgroundTransparency = 1
+            saturn.Image = "rbxassetid://175154589"
+            saturn.Parent = LP:WaitForChild("PlayerGui")
         end
-        saturnGui.Visible = true
+        saturn.Visible = true
     else
-        Lighting.TimeOfDay = "14:00:00"
+        Lighting.ClockTime = 14
         Lighting.Ambient = Color3.fromRGB(70, 70, 70)
         Lighting.OutdoorAmbient = Color3.fromRGB(128, 128, 128)
-        if saturnGui then saturnGui.Visible = false end
+        Lighting.Brightness = 1
+        local saturn = LP:WaitForChild("PlayerGui"):FindFirstChild("SaturnGui")
+        if saturn then saturn.Visible = false end
     end
 end
 
@@ -99,34 +108,29 @@ local function toggleBigGfx(state)
     end
 end
 
---==================== ФЕЙК СКИНЫ ====================
-local function toggleFakeHeadless(state)
-    local char = getChar()
-    if not char then return end
-    local head = char:FindFirstChild("Head")
-    local hat = char:FindFirstChild("Hat") or char:FindFirstChild("Hair")
-    if state then
-        if head then head.Transparency = 1 end
-        if hat then hat:Destroy() end
-    else
-        if head then head.Transparency = 0 end
-    end
-end
-
+--==================== ФЕЙК КОРОБЛОКС ====================
 local function toggleFakeKorblox(state)
     local char = getChar()
     if not char then return end
     local leg = char:FindFirstChild("Right Leg") or char:FindFirstChild("RightUpperLeg")
     if leg then
         if state then
-            leg.Color = Color3.fromRGB(255, 0, 0)
+            if leg:IsA("MeshPart") then
+                leg.TextureID = "rbxassetid://171195897"
+            elseif leg:IsA("BasePart") then
+                leg.Color = Color3.fromRGB(255, 0, 0)
+            end
         else
-            leg.Color = Color3.fromRGB(255, 204, 0) -- Стандартный цвет
+            if leg:IsA("MeshPart") then
+                leg.TextureID = ""
+            elseif leg:IsA("BasePart") then
+                leg.Color = Color3.fromRGB(255, 204, 0)
+            end
         end
     end
 end
 
---==================== ESP (ПОДСВЕТКА) ====================
+--==================== ESP + AIMBOT ====================
 local highlights = {}
 local function detectRole(plr)
     if not plr.Character then return nil end
@@ -167,6 +171,35 @@ local function updateESP()
         end
     end
 end
+
+-- Аимбот
+RunService.RenderStepped:Connect(function()
+    if not CONFIG.Aimbot then return end
+    local myHrp = getHRP()
+    if not myHrp then return end
+    local target = nil
+    local shortestDist = 500
+    
+    for _, plr in ipairs(Players:GetPlayers()) do
+        if plr ~= LP and plr.Character then
+            local role = detectRole(plr)
+            if role == CONFIG.AimbotTarget then
+                local hrp = plr.Character:FindFirstChild("HumanoidRootPart")
+                if hrp then
+                    local dist = (hrp.Position - myHrp.Position).Magnitude
+                    if dist < shortestDist then
+                        shortestDist = dist
+                        target = hrp
+                    end
+                end
+            end
+        end
+    end
+    
+    if target then
+        workspace.CurrentCamera.CFrame = CFrame.new(workspace.CurrentCamera.CFrame.Position, target.Position)
+    end
+end)
 
 --==================== НОКЛИП ====================
 RunService.Stepped:Connect(function()
@@ -243,7 +276,7 @@ task.spawn(function()
     end
 end)
 
---==================== МЕНЮ ====================
+--==================== UI (ПРЕМИУМ ДИЗАЙН) ====================
 local gui = Instance.new("ScreenGui")
 gui.Name = "ExsutClubUI"
 gui.ResetOnSpawn = false
@@ -265,13 +298,13 @@ miniBtn.Draggable = true
 miniBtn.Parent = gui
 Instance.new("UICorner", miniBtn).CornerRadius = UDim.new(0, 6)
 local miniStroke = Instance.new("UIStroke", miniBtn)
-miniStroke.Color = Color3.fromRGB(50, 200, 255)
+miniStroke.Color = Color3.fromRGB(0, 170, 255)
 miniStroke.Thickness = 2
 
 local main = Instance.new("Frame")
 main.Size = UDim2.new(0, 500, 0, 400)
 main.Position = UDim2.new(0.5, -250, 0.5, -200)
-main.BackgroundColor3 = Color3.fromRGB(10, 10, 15)
+main.BackgroundColor3 = Color3.fromRGB(5, 5, 10)
 main.BorderSizePixel = 0
 main.Active = true
 main.Draggable = true
@@ -279,30 +312,28 @@ main.ClipsDescendants = true
 main.Parent = gui
 Instance.new("UICorner", main).CornerRadius = UDim.new(0, 10)
 local stroke = Instance.new("UIStroke", main)
-stroke.Color = Color3.fromRGB(50, 200, 255)
+stroke.Color = Color3.fromRGB(0, 170, 255)
 stroke.Thickness = 2
 
--- Фон
-local bgImage = Instance.new("ImageLabel")
-bgImage.Size = UDim2.new(1, 0, 1, 0)
-bgImage.BackgroundTransparency = 1
-bgImage.Image = "rbxassetid://137540618822053"
-bgImage.ImageTransparency = 0.1
-bgImage.ScaleType = Enum.ScaleType.Crop
-bgImage.Parent = main
-
--- Сугробы и снежинки по углам
-local snowCorner = Instance.new("ImageLabel")
-snowCorner.Size = UDim2.new(0, 100, 0, 100)
-snowCorner.Position = UDim2.new(1, -100, 1, -100)
-snowCorner.BackgroundTransparency = 1
-snowCorner.Image = "rbxassetid://241614153"
-snowCorner.Parent = main
+-- Снежинки в углах
+local function addSnowCorner(pos, rot)
+    local snow = Instance.new("ImageLabel", main)
+    snow.Size = UDim2.new(0, 80, 0, 80)
+    snow.Position = pos
+    snow.BackgroundTransparency = 1
+    snow.Image = "rbxassetid://241614153"
+    snow.ImageColor3 = Color3.fromRGB(0, 170, 255)
+    snow.Rotation = rot
+end
+addSnowCorner(UDim2.new(0, -20, 0, -20), 0)
+addSnowCorner(UDim2.new(1, -60, 0, -20), 45)
+addSnowCorner(UDim2.new(0, -20, 1, -60), -45)
+addSnowCorner(UDim2.new(1, -60, 1, -60), 90)
 
 local topBar = Instance.new("Frame")
 topBar.Size = UDim2.new(1, 0, 0, 45)
 topBar.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
-topBar.BackgroundTransparency = 0.3
+topBar.BackgroundTransparency = 0.2
 topBar.BorderSizePixel = 0
 topBar.Parent = main
 Instance.new("UICorner", topBar).CornerRadius = UDim.new(0, 10)
@@ -310,10 +341,10 @@ Instance.new("UICorner", topBar).CornerRadius = UDim.new(0, 10)
 local title = Instance.new("TextLabel")
 title.Size = UDim2.new(1, -80, 1, 0)
 title.BackgroundTransparency = 1
-title.Text = "❄ EXSUT CLUB | MEGA"
-title.TextColor3 = Color3.fromRGB(255,255,255)
+title.Text = "❄ EXSUT CLUB | PREMIUM"
+title.TextColor3 = Color3.fromRGB(0, 170, 255)
 title.Font = Enum.Font.GothamBlack
-title.TextSize = 16
+title.TextSize = 18
 title.TextXAlignment = Enum.TextXAlignment.Left
 title.Position = UDim2.new(0, 15, 0, 0)
 title.Parent = topBar
@@ -324,7 +355,7 @@ closeBtn.Position = UDim2.new(1, -40, 0, 7)
 closeBtn.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
 closeBtn.BackgroundTransparency = 0.4
 closeBtn.Text = "X"
-closeBtn.TextColor3 = Color3.fromRGB(255,255,255)
+closeBtn.TextColor3 = Color3.fromRGB(0, 170, 255)
 closeBtn.Font = Enum.Font.GothamBold
 closeBtn.Parent = topBar
 Instance.new("UICorner", closeBtn).CornerRadius = UDim.new(0, 6)
@@ -336,7 +367,7 @@ local sideBar = Instance.new("Frame")
 sideBar.Size = UDim2.new(0, 130, 1, -55)
 sideBar.Position = UDim2.new(0, 10, 0, 50)
 sideBar.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
-sideBar.BackgroundTransparency = 0.5
+sideBar.BackgroundTransparency = 0.3
 sideBar.BorderSizePixel = 0
 sideBar.Parent = main
 Instance.new("UICorner", sideBar).CornerRadius = UDim.new(0, 6)
@@ -368,19 +399,19 @@ local function createToggle(parent, text, defaultState, callback)
     local btn = Instance.new("TextButton", frame)
     btn.Size = UDim2.new(0, 60, 0, 24)
     btn.Position = UDim2.new(1, -60, 0, 5)
-    btn.BackgroundColor3 = defaultState and Color3.fromRGB(0, 0, 0) or Color3.fromRGB(40, 40, 40)
-    btn.BackgroundTransparency = 0.4
+    btn.BackgroundColor3 = defaultState and Color3.fromRGB(0, 170, 255) or Color3.fromRGB(40, 40, 40)
+    btn.BackgroundTransparency = 0.2
     btn.Text = defaultState and "ВКЛ" or "ВЫКЛ"
     btn.TextColor3 = Color3.new(1,1,1)
     btn.Font = Enum.Font.GothamBold
     btn.TextSize = 12
     Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 4)
     local bStroke = Instance.new("UIStroke", btn)
-    bStroke.Color = Color3.fromRGB(50, 200, 255)
+    bStroke.Color = Color3.fromRGB(0, 170, 255)
     bStroke.Thickness = 1
     btn.MouseButton1Click:Connect(function()
         defaultState = not defaultState
-        TweenService:Create(btn, TweenInfo.new(0.2), {BackgroundColor3 = defaultState and Color3.fromRGB(0, 0, 0) or Color3.fromRGB(40, 40, 40)}):Play()
+        TweenService:Create(btn, TweenInfo.new(0.2), {BackgroundColor3 = defaultState and Color3.fromRGB(0, 170, 255) or Color3.fromRGB(40, 40, 40)}):Play()
         btn.Text = defaultState and "ВКЛ" or "ВЫКЛ"
         callback(defaultState)
     end)
@@ -396,7 +427,7 @@ createToggle(tabFarm, "Автофарм (Fly)", false, function(state) CONFIG.Mo
 createToggle(tabFarm, "Автофарм (TP)", false, function(state) CONFIG.Mode = state and "TP" or "None" end)
 createToggle(tabFarm, "Быстрый полёт", false, function(state) CONFIG.Mode = state and "FastFly" or "None" end)
 
--- ВКЛАДКА: ВИЗУАЛ (ОРУЖИЕ И СКИНЫ)
+-- ВКЛАДКА: ВИЗУАЛ + АИМБОТ
 local tabVisual = Instance.new("Frame", content)
 tabVisual.Size = UDim2.new(1, 0, 1, 0)
 tabVisual.BackgroundTransparency = 1
@@ -404,71 +435,9 @@ tabVisual.Visible = false
 Instance.new("UIListLayout", tabVisual).Padding = UDim.new(0, 8)
 
 createToggle(tabVisual, "ESP Подсветка", true, function(state) CONFIG.ESP_Highlight = state end)
-createToggle(tabVisual, "Фейк Headless", false, function(state) CONFIG.FakeHeadless = state; toggleFakeHeadless(state) end)
 createToggle(tabVisual, "Фейк Korblox", false, function(state) CONFIG.FakeKorblox = state; toggleFakeKorblox(state) end)
-
--- Кнопка оружия
-local wpnBtn = Instance.new("TextButton", tabVisual)
-wpnBtn.Size = UDim2.new(1, 0, 0, 35)
-wpnBtn.BackgroundColor3 = Color3.fromRGB(0,0,0)
-wpnBtn.BackgroundTransparency = 0.4
-wpnBtn.Text = "Меню Оружия (Визуал)"
-wpnBtn.TextColor3 = Color3.new(1,1,1)
-wpnBtn.Font = Enum.Font.GothamBold
-Instance.new("UICorner", wpnBtn).CornerRadius = UDim.new(0,4)
-local wpnStroke = Instance.new("UIStroke", wpnBtn)
-wpnStroke.Color = Color3.fromRGB(50, 200, 255)
-
--- Окно оружия
-local wpnFrame = Instance.new("Frame", gui)
-wpnFrame.Size = UDim2.new(0, 300, 0, 250)
-wpnFrame.Position = UDim2.new(0.5, -150, 0.5, -125)
-wpnFrame.BackgroundColor3 = Color3.fromRGB(10,10,15)
-wpnFrame.Visible = false
-Instance.new("UICorner", wpnFrame).CornerRadius = UDim.new(0, 10)
-local wStroke = Instance.new("UIStroke", wpnFrame)
-wStroke.Color = Color3.fromRGB(50, 200, 255)
-wStroke.Thickness = 2
-
-local wpnTitle = Instance.new("TextLabel", wpnFrame)
-wpnTitle.Size = UDim2.new(1, 0, 0, 30)
-wpnTitle.BackgroundTransparency = 1
-wpnTitle.Text = "Визуальное Оружие"
-wpnTitle.TextColor3 = Color3.new(1,1,1)
-wpnTitle.Font = Enum.Font.GothamBold
-wpnTitle.TextSize = 16
-
-local wpnScroll = Instance.new("ScrollingFrame", wpnFrame)
-wpnScroll.Size = UDim2.new(1, -20, 1, -40)
-wpnScroll.Position = UDim2.new(0, 10, 0, 35)
-wpnScroll.BackgroundTransparency = 1
-wpnScroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
-Instance.new("UIListLayout", wpnScroll).Padding = UDim.new(0, 5)
-
-wpnBtn.MouseButton1Click:Connect(function() wpnFrame.Visible = not wpnFrame.Visible end)
-
-local weapons = {"Knife", "Gun", "Revolver", "Bow", "Axe", "Bat"}
-for _, wpn in ipairs(weapons) do
-    local b = Instance.new("TextButton", wpnScroll)
-    b.Size = UDim2.new(1, 0, 0, 30)
-    b.BackgroundColor3 = Color3.fromRGB(30,30,30)
-    b.Text = wpn
-    b.TextColor3 = Color3.new(1,1,1)
-    Instance.new("UICorner", b).CornerRadius = UDim.new(0,4)
-    b.MouseButton1Click:Connect(function()
-        -- Логика визуального оружия (создание Tool)
-        local char = getChar()
-        if char then
-            for _, t in ipairs(char:GetChildren()) do
-                if t:IsA("Tool") then t:Destroy() end
-            end
-            local newTool = Instance.new("Tool")
-            newTool.Name = wpn
-            newTool.RequiresHandle = false
-            newTool.Parent = char
-        end
-    end)
-end
+createToggle(tabVisual, "Аимбот на Убийцу", false, function(state) CONFIG.Aimbot = state; CONFIG.AimbotTarget = "Murderer" end)
+createToggle(tabVisual, "Аимбот на Шерифа", false, function(state) CONFIG.Aimbot = state; CONFIG.AimbotTarget = "Sheriff" end)
 
 -- ВКЛАДКА: АТМОСФЕРА И ГРАФИКА
 local tabMisc = Instance.new("Frame", content)
@@ -490,12 +459,12 @@ local function addSideBtn(text, frameToOpen)
     b.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
     b.BackgroundTransparency = 0.4
     b.Text = text
-    b.TextColor3 = Color3.new(1,1,1)
+    b.TextColor3 = Color3.fromRGB(0, 170, 255)
     b.Font = Enum.Font.GothamBold
     b.TextSize = 13
     Instance.new("UICorner", b).CornerRadius = UDim.new(0, 4)
     local s = Instance.new("UIStroke", b)
-    s.Color = Color3.fromRGB(50, 200, 255)
+    s.Color = Color3.fromRGB(0, 170, 255)
     b.MouseButton1Click:Connect(function()
         for _, child in ipairs(content:GetChildren()) do
             if child:IsA("Frame") then child.Visible = false end
@@ -505,9 +474,9 @@ local function addSideBtn(text, frameToOpen)
 end
 
 addSideBtn("Автофарм", tabFarm)
-addSideBtn("Визуал", tabVisual)
+addSideBtn("Визуал/Аим", tabVisual)
 addSideBtn("Атмосфера", tabMisc)
 
 RunService.Heartbeat:Connect(function() if CONFIG.ESP_Highlight then updateESP() end end)
 
-print("ExsutClub v11 MEGA загружен!")
+print("ExsutClub v12 Premium загружен!")
