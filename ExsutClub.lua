@@ -1,5 +1,5 @@
 --============================================================
--- ExsutClub V24 | ESP (Мгновенное определение роли)
+-- ExsutClub V26 | MEGA HUB (Центральная кнопка)
 --============================================================
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
@@ -23,7 +23,7 @@ local CONFIG = {
 
 local collected = {}
 local highlights = {}
-local roleCache = {} -- Кэш ролей (чтобы не искать каждый раз)
+local roleCache = {}
 
 -- 1. Поиск монет
 local function getCoins()
@@ -37,18 +37,14 @@ local function getCoins()
     return list
 end
 
--- 2. Определение роли (Мгновенно)
+-- 2. Определение роли
 local function detectRole(plr)
     if not plr.Character then return "Innocent" end
-    
-    -- Пытаемся прочитать скрытые атрибуты (если разработчики их оставили)
     local attrRole = plr:GetAttribute("Role") or plr.Character:GetAttribute("Role")
     if attrRole then
         if tostring(attrRole):lower():find("murder") then return "Murderer" end
         if tostring(attrRole):lower():find("sheriff") then return "Sheriff" end
     end
-
-    -- Если атрибутов нет, проверяем оружие в руках и рюкзаке
     for _, t in ipairs(plr.Character:GetChildren()) do
         if t:IsA("Tool") then
             if t.Name:lower():find("knife") then return "Murderer" end
@@ -72,18 +68,11 @@ local function updateESP()
     for _, plr in ipairs(Players:GetPlayers()) do
         if plr ~= LP and plr.Character then
             local role = detectRole(plr)
-            
-            -- Если роль изменилась, обновляем кэш
-            if roleCache[plr] ~= role then
-                roleCache[plr] = role
-            end
-
+            if roleCache[plr] ~= role then roleCache[plr] = role end
             if CONFIG.ESP_Roles then
                 local show = false
                 if role == "Murderer" or role == "Sheriff" then show = true
-                -- Невиновных показываем только если они в кэше (чтобы не мигало)
-                elseif role == "Innocent" and roleCache[plr] then show = true
-                end
+                elseif role == "Innocent" and roleCache[plr] then show = true end
 
                 if show then
                     if not highlights[plr] then
@@ -147,13 +136,14 @@ RunService.RenderStepped:Connect(function()
     if target then workspace.CurrentCamera.CFrame = CFrame.new(workspace.CurrentCamera.CFrame.Position, target.Position) end
 end)
 
--- 6. Остальные функции (без изменений)
+-- 6. Режим Бога
 RunService.Heartbeat:Connect(function()
     if not CONFIG.GodMode then return end
     local hum = LP.Character and LP.Character:FindFirstChildOfClass("Humanoid")
     if hum then hum.Health = hum.MaxHealth end
 end)
 
+-- 7. Ноклип + Fly + Speed
 RunService.Stepped:Connect(function()
     if not LP.Character then return end
     if CONFIG.Noclip or CONFIG.AutoFarm or CONFIG.Fly then
@@ -191,7 +181,7 @@ RunService.RenderStepped:Connect(function()
     manualVel.Velocity = dir.Magnitude > 0 and dir.Unit * 50 or Vector3.new(0,0,0)
 end)
 
--- 7. АВТОФАРМ (без изменений)
+-- 8. АВТОФАРМ
 local flyVel
 local currentTarget = nil
 
@@ -245,7 +235,7 @@ task.spawn(function()
     end
 end)
 
--- 8. АВТО-СМЕРТЬ
+-- 9. АВТО-СМЕРТЬ
 task.spawn(function()
     while true do
         task.wait(2)
@@ -253,21 +243,18 @@ task.spawn(function()
             local leaderstats = LP:FindFirstChild("leaderstats")
             if leaderstats then
                 local coins = leaderstats:FindFirstChild("Coins") or leaderstats:FindFirstChild("Монеты")
-                if coins and coins:IsA("IntValue") then
-                    if coins.Value >= 40 then
-                        print("Собрано 40 монет! Респавн...")
-                        local hum = LP.Character and LP.Character:FindFirstChildOfClass("Humanoid")
-                        if hum then hum.Health = 0 end
-                        task.wait(5)
-                        collected = {}
-                    end
+                if coins and coins:IsA("IntValue") and coins.Value >= 40 then
+                    local hum = LP.Character and LP.Character:FindFirstChildOfClass("Humanoid")
+                    if hum then hum.Health = 0 end
+                    task.wait(5)
+                    collected = {}
                 end
             end
         end
     end
 end)
 
--- 9. Анти-АФК
+-- 10. Анти-АФК
 task.spawn(function()
     while true do
         task.wait(60)
@@ -278,7 +265,7 @@ task.spawn(function()
     end
 end)
 
--- 10. Авто-Реконнект
+-- 11. Авто-Реконнект
 LP.OnTeleport:Connect(function()
     if CONFIG.AutoFarm then
         task.wait(5)
@@ -286,13 +273,30 @@ LP.OnTeleport:Connect(function()
     end
 end)
 
--- 11. UI (Меню)
+-- 12. UI
 local gui = Instance.new("ScreenGui")
 gui.Name = "ExsutClubUI"
 gui.ResetOnSpawn = false
 gui.IgnoreGuiInset = true
 gui.Parent = LP:WaitForChild("PlayerGui")
 
+-- Кнопка открытия (по центру сверху)
+local openBtn = Instance.new("TextButton")
+openBtn.Size = UDim2.new(0, 200, 0, 40)
+openBtn.Position = UDim2.new(0.5, -100, 0, 20)
+openBtn.BackgroundColor3 = Color3.fromRGB(10, 10, 15)
+openBtn.Text = "❄ ОТКРЫТЬ МЕНЮ ❄"
+openBtn.TextColor3 = Color3.fromRGB(0, 170, 255)
+openBtn.Font = Enum.Font.GothamBold
+openBtn.TextSize = 16
+openBtn.Visible = false
+openBtn.Parent = gui
+Instance.new("UICorner", openBtn).CornerRadius = UDim.new(0, 8)
+local sStroke = Instance.new("UIStroke", openBtn)
+sStroke.Color = Color3.fromRGB(0, 170, 255)
+sStroke.Thickness = 2
+
+-- Главное меню (по центру)
 local main = Instance.new("Frame")
 main.Size = UDim2.new(0, 520, 0, 420)
 main.Position = UDim2.new(0.5, -260, 0.5, -210)
@@ -325,7 +329,7 @@ Instance.new("UICorner", topBar).CornerRadius = UDim.new(0, 10)
 local title = Instance.new("TextLabel")
 title.Size = UDim2.new(1, -80, 1, 0)
 title.BackgroundTransparency = 1
-title.Text = "❄ EXSUT CLUB | V24"
+title.Text = "❄ EXSUT CLUB | V26"
 title.TextColor3 = Color3.fromRGB(0, 170, 255)
 title.Font = Enum.Font.GothamBlack
 title.TextSize = 18
@@ -341,7 +345,16 @@ closeBtn.Text = "X"
 closeBtn.TextColor3 = Color3.new(1,1,1)
 closeBtn.Parent = topBar
 Instance.new("UICorner", closeBtn).CornerRadius = UDim.new(0, 6)
-closeBtn.MouseButton1Click:Connect(function() gui.Enabled = false end)
+
+closeBtn.MouseButton1Click:Connect(function() 
+    main.Visible = false 
+    openBtn.Visible = true 
+end)
+
+openBtn.MouseButton1Click:Connect(function() 
+    main.Visible = true 
+    openBtn.Visible = false 
+end)
 
 local sideBar = Instance.new("Frame")
 sideBar.Size = UDim2.new(0, 140, 1, -80)
@@ -443,4 +456,4 @@ addSideBtn("💰 Автофарм", tabFarm)
 addSideBtn("👁️ Визуал", tabVisual)
 addSideBtn("⚙️ Миск", tabMisc)
 
-print("ExsutClub V24 загружен! ESP с определением роли.")
+print("ExsutClub V26 загружен! Кнопка открытия по центру.")
