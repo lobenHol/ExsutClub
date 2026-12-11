@@ -1,5 +1,5 @@
 --============================================================
--- ExsutClub v14 PREMIUM (Splash Screen + TG Link + Fixed Farm)
+-- ExsutClub v15 (Fixed Telegram + Splash Timer + Mini Btn)
 --============================================================
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
@@ -252,7 +252,6 @@ local function startFly(hrp, speed)
             if d < dist then dist = d; best = c end
         end
         if best then 
-            -- Плавный полет без рывков
             local dir = (best.Position - hrp.Position).Unit
             bv.Velocity = dir * speed
         end
@@ -290,7 +289,7 @@ task.spawn(function()
                     end)
                     task.wait(0.25)
                 elseif CONFIG.Mode == "FastFly" then 
-                    startFly(hrp, 120) -- Чуть медленнее, чтобы не отбрасывало
+                    startFly(hrp, 120)
                     task.wait(0.05) 
                 end
             else 
@@ -348,12 +347,21 @@ tgLink.Font = Enum.Font.Gotham
 tgLink.TextSize = 14
 tgLink.ZIndex = 11
 
+-- Обработка нажатия на кнопку Telegram
 tgBtn.MouseButton1Click:Connect(function()
     pcall(function() setclipboard("https://t.me/ExsutClub") end)
-    splash:TweenSize(UDim2.new(0, 0, 0, 0), Enum.EasingDirection.Out, Enum.EasingStyle.Quad, 0.5, true)
-    task.wait(0.5)
-    splash:Destroy()
-    main.Visible = true
+    
+    -- Плавное исчезновение через 3 секунды
+    task.spawn(function()
+        task.wait(3)
+        TweenService:Create(splash, TweenInfo.new(0.5), {BackgroundTransparency = 1}):Play()
+        TweenService:Create(tgBtn, TweenInfo.new(0.5), {BackgroundTransparency = 1, TextTransparency = 1}):Play()
+        TweenService:Create(splashTitle, TweenInfo.new(0.5), {TextTransparency = 1}):Play()
+        TweenService:Create(tgLink, TweenInfo.new(0.5), {TextTransparency = 1}):Play()
+        task.wait(0.5)
+        splash.Visible = false
+        main.Visible = true -- Включаем основное меню
+    end)
 end)
 
 --==================== ОСНОВНОЕ МЕНЮ ====================
@@ -372,11 +380,11 @@ local stroke = Instance.new("UIStroke", main)
 stroke.Color = Color3.fromRGB(0, 170, 255)
 stroke.Thickness = 2
 
--- ФОН (Твоя картинка через официальный ID)
+-- ФОН (Зимняя картинка)
 local bgImage = Instance.new("ImageLabel")
 bgImage.Size = UDim2.new(1, 0, 1, 0)
 bgImage.BackgroundTransparency = 1
-bgImage.Image = "rbxassetid://137540618822053" -- Официальная зимняя картинка
+bgImage.Image = "rbxassetid://137540618822053" 
 bgImage.ImageTransparency = 0.2
 bgImage.ScaleType = Enum.ScaleType.Crop
 bgImage.Parent = main
@@ -411,14 +419,10 @@ closeBtn.Font = Enum.Font.GothamBold
 closeBtn.Parent = topBar
 Instance.new("UICorner", closeBtn).CornerRadius = UDim.new(0, 6)
 
-closeBtn.MouseButton1Click:Connect(function() 
-    main.Visible = false 
-    miniBtn.Visible = true 
-end)
-
+-- Мини-кнопка (по центру сверху)
 local miniBtn = Instance.new("TextButton")
 miniBtn.Size = UDim2.new(0, 120, 0, 35)
-miniBtn.Position = UDim2.new(0.5, -60, 0, 10)
+miniBtn.Position = UDim2.new(0.5, -60, 0, 10) -- По центру
 miniBtn.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
 miniBtn.Text = "❄ ExsutClub"
 miniBtn.TextColor3 = Color3.fromRGB(255,255,255)
@@ -433,6 +437,10 @@ local miniStroke = Instance.new("UIStroke", miniBtn)
 miniStroke.Color = Color3.fromRGB(0, 170, 255)
 miniStroke.Thickness = 2
 
+closeBtn.MouseButton1Click:Connect(function() 
+    main.Visible = false 
+    miniBtn.Visible = true 
+end)
 miniBtn.MouseButton1Click:Connect(function() 
     miniBtn.Visible = false 
     main.Visible = true 
@@ -475,7 +483,7 @@ local function createToggle(parent, text, defaultState, callback)
     btn.Size = UDim2.new(0, 60, 0, 24)
     btn.Position = UDim2.new(1, -60, 0, 5)
     btn.BackgroundColor3 = defaultState and Color3.fromRGB(0, 170, 255) or Color3.fromRGB(40, 40, 40)
-    btn.BackgroundTransparency = 0.5 -- Прозрачные кнопки
+    btn.BackgroundTransparency = 0.5 
     btn.Text = defaultState and "ВКЛ" or "ВЫКЛ"
     btn.TextColor3 = Color3.new(1,1,1)
     btn.Font = Enum.Font.GothamBold
@@ -570,4 +578,4 @@ addSideBtn("Атмосфера", tabMisc)
 
 RunService.Heartbeat:Connect(function() if CONFIG.ESP_Highlight then updateESP() end end)
 
-print("ExsutClub v14 Premium загружен!")
+print("ExsutClub v15 загружен!")
