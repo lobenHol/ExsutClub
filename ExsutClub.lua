@@ -1,20 +1,19 @@
 --============================================================
--- ExsutClub | UnderMap + Big Hitbox (Y = -8)
+-- ExsutClub | Surface Fly + Noclip (Скорость 25)
 --============================================================
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
+local UIS = game:GetService("UserInputService")
 local LP = Players.LocalPlayer
 
 local CONFIG = {
     AutoFarm = false,
-    Speed = 50,
-    UnderMapY = -8, -- Высота под картой
-    HitboxSize = 6, -- Размер хитбокса (чем больше, тем проще задеть монету)
+    Speed = 25, -- Скорость 25 (безопасно)
+    Noclip = true,
 }
 
 local collected = {}
 local flyVel
-local originalSizes = {} -- Запоминаем оригинальные размеры частей
 
 -- 1. Поиск монет
 local function getCoins()
@@ -30,31 +29,9 @@ local function getCoins()
     return list
 end
 
--- 2. Увеличение хитбокса
-local function setHitbox(state)
-    local char = LP.Character
-    if not char then return end
-    for _, p in ipairs(char:GetDescendants()) do
-        if p:IsA("BasePart") then
-            if state then
-                if not originalSizes[p] then
-                    originalSizes[p] = p.Size
-                end
-                p.Size = Vector3.new(CONFIG.HitboxSize, CONFIG.HitboxSize, CONFIG.HitboxSize)
-                p.Transparency = 0.5 -- Делаем полупрозрачным, чтобы видеть
-            else
-                if originalSizes[p] then
-                    p.Size = originalSizes[p]
-                    p.Transparency = 0
-                end
-            end
-        end
-    end
-end
-
--- 3. Ноклип
+-- 2. Ноклип
 RunService.Stepped:Connect(function()
-    if not CONFIG.AutoFarm then return end
+    if not CONFIG.Noclip and not CONFIG.AutoFarm then return end
     local char = LP.Character
     if not char then return end
     for _, p in ipairs(char:GetDescendants()) do
@@ -62,23 +39,16 @@ RunService.Stepped:Connect(function()
     end
 end)
 
--- 4. Фарм под картой
+-- 3. Фарм (Летим по прямой к монете)
 task.spawn(function()
     while true do
         if CONFIG.AutoFarm then
             local hrp = LP.Character and LP.Character:FindFirstChild("HumanoidRootPart")
             if hrp then
-                -- Держим высоту
-                if math.abs(hrp.Position.Y - CONFIG.UnderMapY) > 5 then
-                    hrp.CFrame = CFrame.new(hrp.Position.X, CONFIG.UnderMapY, hrp.Position.Z)
-                end
-
                 local coins = getCoins()
                 local best, dist = nil, math.huge
                 for _, c in ipairs(coins) do
-                    local dx = c.Position.X - hrp.Position.X
-                    local dz = c.Position.Z - hrp.Position.Z
-                    local d = math.sqrt(dx*dx + dz*dz)
+                    local d = (c.Position - hrp.Position).Magnitude
                     if d < dist then dist = d; best = c end
                 end
 
@@ -93,7 +63,8 @@ task.spawn(function()
                             flyVel.MaxForce = Vector3.new(math.huge, math.huge, math.huge)
                             flyVel.Parent = hrp
                         end
-                        local targetPos = Vector3.new(best.Position.X, CONFIG.UnderMapY, best.Position.Z)
+                        -- Летим ровно по координатам монеты (без опускания вниз)
+                        local targetPos = best.Position
                         local dir = (targetPos - hrp.Position).Unit
                         flyVel.Velocity = dir * CONFIG.Speed
                         task.wait(0.1)
@@ -112,15 +83,15 @@ task.spawn(function()
     end
 end)
 
--- 5. Меню
+-- 4. Меню
 local gui = Instance.new("ScreenGui")
 gui.Name = "ExsutClubUI"
 gui.ResetOnSpawn = false
 gui.Parent = LP:WaitForChild("PlayerGui")
 
 local main = Instance.new("Frame")
-main.Size = UDim2.new(0, 300, 0, 200)
-main.Position = UDim2.new(0.5, -150, 0.5, -100)
+main.Size = UDim2.new(0, 300, 0, 150)
+main.Position = UDim2.new(0.5, -150, 0.5, -75)
 main.BackgroundColor3 = Color3.fromRGB(10, 10, 15)
 main.BackgroundTransparency = 0.2
 main.Active = true
@@ -134,50 +105,26 @@ stroke.Thickness = 2
 local title = Instance.new("TextLabel")
 title.Size = UDim2.new(1, 0, 0, 40)
 title.BackgroundTransparency = 1
-title.Text = "❄ EXSUT CLUB | BIG HITBOX"
+title.Text = "❄ EXSUT CLUB | FLY FARM"
 title.TextColor3 = Color3.fromRGB(0, 170, 255)
 title.Font = Enum.Font.GothamBlack
-title.TextSize = 16
+title.TextSize = 18
 title.Parent = main
 
 local farmBtn = Instance.new("TextButton")
 farmBtn.Size = UDim2.new(1, -20, 0, 40)
 farmBtn.Position = UDim2.new(0, 10, 0, 50)
 farmBtn.BackgroundColor3 = Color3.fromRGB(40, 40, 40)
-farmBtn.Text = "Автофарм (Под картой): ВЫКЛ"
+farmBtn.Text = "Автофарм (Поверхность): ВЫКЛ"
 farmBtn.TextColor3 = Color3.new(1,1,1)
 farmBtn.Font = Enum.Font.GothamBold
 farmBtn.Parent = main
 Instance.new("UICorner", farmBtn).CornerRadius = UDim.new(0, 6)
 
-local hitboxBtn = Instance.new("TextButton")
-hitboxBtn.Size = UDim2.new(1, -20, 0, 40)
-hitboxBtn.Position = UDim2.new(0, 10, 0, 100)
-hitboxBtn.BackgroundColor3 = Color3.fromRGB(40, 40, 40)
-hitboxBtn.Text = "Большой хитбокс: ВЫКЛ"
-hitboxBtn.TextColor3 = Color3.new(1,1,1)
-hitboxBtn.Font = Enum.Font.GothamBold
-hitboxBtn.Parent = main
-Instance.new("UICorner", hitboxBtn).CornerRadius = UDim.new(0, 6)
-
--- Обработчики
 farmBtn.MouseButton1Click:Connect(function()
     CONFIG.AutoFarm = not CONFIG.AutoFarm
-    farmBtn.Text = CONFIG.AutoFarm and "Автофарм (Под картой): ВКЛ" or "Автофарм (Под картой): ВЫКЛ"
+    farmBtn.Text = CONFIG.AutoFarm and "Автофарм (Поверхность): ВКЛ" or "Автофарм (Поверхность): ВЫКЛ"
     farmBtn.BackgroundColor3 = CONFIG.AutoFarm and Color3.fromRGB(0, 100, 0) or Color3.fromRGB(40, 40, 40)
-    if CONFIG.AutoFarm then
-        local hrp = LP.Character and LP.Character:FindFirstChild("HumanoidRootPart")
-        if hrp then
-            hrp.CFrame = CFrame.new(hrp.Position.X, CONFIG.UnderMapY, hrp.Position.Z)
-        end
-    end
 end)
 
-hitboxBtn.MouseButton1Click:Connect(function()
-    CONFIG.HitboxEnabled = not CONFIG.HitboxEnabled
-    hitboxBtn.Text = CONFIG.HitboxEnabled and "Большой хитбокс: ВКЛ" or "Большой хитбокс: ВЫКЛ"
-    hitboxBtn.BackgroundColor3 = CONFIG.HitboxEnabled and Color3.fromRGB(0, 100, 0) or Color3.fromRGB(40, 40, 40)
-    setHitbox(CONFIG.HitboxEnabled)
-end)
-
-print("ExsutClub Big Hitbox Farm загружен! Y = -8, Hitbox = 6.")
+print("ExsutClub Surface Fly загружен! Летает над картой со скоростью 25.")
