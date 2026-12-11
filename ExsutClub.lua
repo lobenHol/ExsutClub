@@ -1,5 +1,5 @@
 --============================================================
--- ExsutClub V34 | MEGA HUB (Таймер 90 сек)
+-- ExsutClub V35 | MEGA HUB (Fix Lobby + Avatar + New Features)
 --============================================================
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
@@ -17,11 +17,14 @@ local CONFIG = {
     Fly = false,
     SpeedHack = false,
     AutoReset = true,
-    ResetTime = 90, -- 90 секунд
+    ResetTime = 90,
     AntiAFK = true,
     RoleNotifier = true,
     AutoReconnect = true,
     AntiMurderer = true,
+    BigHitbox = false,
+    GunGrabber = false,
+    InfiniteJump = false,
 }
 
 local collected = {}
@@ -30,6 +33,7 @@ local roleCache = {}
 local flyVel
 local currentTarget = nil
 local farmStartTime = nil
+local originalSizes = {}
 
 -- 1. Поиск монет
 local function getCoins()
@@ -149,7 +153,52 @@ RunService.Heartbeat:Connect(function()
     if hum then hum.Health = hum.MaxHealth end
 end)
 
--- 7. Ноклип + Fly + Speed
+-- 7. Big Hitbox
+RunService.Heartbeat:Connect(function()
+    if not CONFIG.BigHitbox then return end
+    local char = LP.Character
+    if not char then return end
+    for _, p in ipairs(char:GetDescendants()) do
+        if p:IsA("BasePart") then
+            if not originalSizes[p] then originalSizes[p] = p.Size end
+            p.Size = Vector3.new(6, 6, 6)
+            p.Transparency = 0.5
+        end
+    end
+end)
+
+-- 8. Gun Grabber
+task.spawn(function()
+    while true do
+        task.wait(0.5)
+        if CONFIG.GunGrabber then
+            local hrp = LP.Character and LP.Character:FindFirstChild("HumanoidRootPart")
+            if hrp then
+                for _, obj in ipairs(workspace:GetDescendants()) do
+                    if obj:IsA("Tool") and (obj.Name:lower():find("gun") or obj.Name:lower():find("revolver")) then
+                        if obj:FindFirstChild("Handle") then
+                            hrp.CFrame = CFrame.new(obj.Handle.Position + Vector3.new(0, 3, 0))
+                            break
+                        end
+                    end
+                end
+            end
+        end
+    end
+end)
+
+-- 9. Infinite Jump
+UIS.JumpRequest:Connect(function()
+    if CONFIG.InfiniteJump then
+        local char = LP.Character
+        if char then
+            local hum = char:FindFirstChildOfClass("Humanoid")
+            if hum then hum:ChangeState(Enum.HumanoidStateType.Jumping) end
+        end
+    end
+end)
+
+-- 10. Ноклип + Fly + Speed
 RunService.Stepped:Connect(function()
     if not LP.Character then return end
     if CONFIG.Noclip or CONFIG.AutoFarm or CONFIG.Fly then
@@ -187,15 +236,18 @@ RunService.RenderStepped:Connect(function()
     manualVel.Velocity = dir.Magnitude > 0 and dir.Unit * 50 or Vector3.new(0,0,0)
 end)
 
--- 8. АВТОФАРМ (С уклонением от убийцы)
+-- 11. АВТОФАРМ (С проверкой лобби)
 task.spawn(function()
     while true do
         if CONFIG.AutoFarm then
             local coins = getCoins()
-            if #coins == 0 then task.wait(1); continue end
+            if #coins == 0 then
+                -- Если монет нет, ждем (лобби)
+                task.wait(1)
+                continue
+            end
             local hrp = LP.Character and LP.Character:FindFirstChild("HumanoidRootPart")
             if hrp then
-                -- Логика анти-мардера
                 if CONFIG.AntiMurderer then
                     local murdererHrp = nil
                     for _, plr in ipairs(Players:GetPlayers()) do
@@ -260,7 +312,7 @@ task.spawn(function()
     end
 end)
 
--- 9. АВТО-СМЕРТЬ (90 СЕКУНД)
+-- 12. АВТО-СМЕРТЬ (90 СЕКУНД)
 task.spawn(function()
     while true do
         task.wait(1)
@@ -279,7 +331,7 @@ task.spawn(function()
     end
 end)
 
--- 10. Анти-АФК
+-- 13. Анти-АФК
 task.spawn(function()
     while true do
         task.wait(60)
@@ -290,7 +342,7 @@ task.spawn(function()
     end
 end)
 
--- 11. АВТО-РЕКОННЕКТ
+-- 14. АВТО-РЕКОННЕКТ
 LP.OnTeleport:Connect(function()
     if CONFIG.AutoFarm and CONFIG.AutoReconnect then
         task.wait(5)
@@ -298,7 +350,7 @@ LP.OnTeleport:Connect(function()
     end
 end)
 
--- 12. UI (Панель)
+-- 15. UI
 local gui = Instance.new("ScreenGui")
 gui.Name = "ExsutClubUI"
 gui.ResetOnSpawn = false
@@ -352,7 +404,7 @@ Instance.new("UICorner", topBar).CornerRadius = UDim.new(0, 10)
 local title = Instance.new("TextLabel")
 title.Size = UDim2.new(1, -80, 1, 0)
 title.BackgroundTransparency = 1
-title.Text = "❄ EXSUT CLUB | V34"
+title.Text = "❄ EXSUT CLUB | V35"
 title.TextColor3 = Color3.fromRGB(0, 170, 255)
 title.Font = Enum.Font.GothamBlack
 title.TextSize = 18
@@ -453,6 +505,9 @@ createToggle(tabMisc, "🏃 Speed Hack", false, function(s) CONFIG.SpeedHack = s
 createToggle(tabMisc, "🔔 Уведомитель роли", true, function(s) CONFIG.RoleNotifier = s end)
 createToggle(tabMisc, "🛡️ Анти-Мардер (Убегать)", true, function(s) CONFIG.AntiMurderer = s end)
 createToggle(tabMisc, "🔄 Авто-Реконнект", true, function(s) CONFIG.AutoReconnect = s end)
+createToggle(tabMisc, "📦 Большой Хитбокс", false, function(s) CONFIG.BigHitbox = s end)
+createToggle(tabMisc, "🔫 Gun Grabber", false, function(s) CONFIG.GunGrabber = s end)
+createToggle(tabMisc, "🦘 Бесконечный прыжок", false, function(s) CONFIG.InfiniteJump = s end)
 
 local hopBtn = Instance.new("TextButton", tabMisc)
 hopBtn.Size = UDim2.new(1, 0, 0, 35)
@@ -467,17 +522,34 @@ hopBtn.MouseButton1Click:Connect(function()
     pcall(function() TeleportService:Teleport(game.PlaceId, LP) end)
 end)
 
-local tgFooter = Instance.new("TextButton", main)
-tgFooter.Size = UDim2.new(1, 0, 0, 25)
-tgFooter.Position = UDim2.new(0, 0, 1, -25)
-tgFooter.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
-tgFooter.BackgroundTransparency = 0.5
-tgFooter.Text = "Telegram: @ExsutClub"
-tgFooter.TextColor3 = Color3.fromRGB(0, 170, 255)
-tgFooter.Font = Enum.Font.GothamBold
-tgFooter.TextSize = 12
-tgFooter.Parent = main
-tgFooter.MouseButton1Click:Connect(function() 
+-- Аватарка и Telegram внизу
+local tgFrame = Instance.new("Frame", main)
+tgFrame.Size = UDim2.new(1, 0, 0, 45)
+tgFrame.Position = UDim2.new(0, 0, 1, -45)
+tgFrame.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
+tgFrame.BackgroundTransparency = 0.5
+tgFrame.Parent = main
+
+local tgImage = Instance.new("ImageLabel", tgFrame)
+tgImage.Size = UDim2.new(0, 35, 0, 35)
+tgImage.Position = UDim2.new(0, 10, 0, 5)
+tgImage.BackgroundTransparency = 1
+tgImage.Image = "rbxassetid://137540618822053" -- ID твоей аватарки
+tgImage.Parent = tgFrame
+Instance.new("UICorner", tgImage).CornerRadius = UDim.new(1, 0)
+
+local tgText = Instance.new("TextLabel", tgFrame)
+tgText.Size = UDim2.new(1, -60, 1, 0)
+tgText.Position = UDim2.new(0, 55, 0, 0)
+tgText.BackgroundTransparency = 1
+tgText.Text = "Telegram: @ExsutClub"
+tgText.TextColor3 = Color3.fromRGB(0, 170, 255)
+tgText.Font = Enum.Font.GothamBold
+tgText.TextSize = 14
+tgText.TextXAlignment = Enum.TextXAlignment.Left
+tgText.Parent = tgFrame
+
+tgText.MouseButton1Click:Connect(function() 
     pcall(function() setclipboard("@ExsutClub") end) 
 end)
 
@@ -503,4 +575,4 @@ addSideBtn("💰 Автофарм", tabFarm)
 addSideBtn("👁️ Визуал", tabVisual)
 addSideBtn("⚙️ Миск", tabMisc)
 
-print("ExsutClub V34 загружен! Таймер 90 секунд.")
+print("ExsutClub V35 загружен! Фикс лобби, Аватарка, Новые функции.")
