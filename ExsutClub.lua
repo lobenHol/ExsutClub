@@ -1,28 +1,23 @@
 --============================================================
--- ExsutClub V27 | MEGA HUB (Фикс кнопки + Смерти)
+-- ExsutClub V30 | Server Hop (Смерть -> Другой сервер)
 --============================================================
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
-local UIS = game:GetService("UserInputService")
+local TeleportService = game:GetService("TeleportService")
 local LP = Players.LocalPlayer
 
 local CONFIG = {
     AutoFarm = false,
     Speed = 25,
     Noclip = true,
-    ESP_Roles = true,
-    SilentAim = false,
-    GodMode = false,
-    Fly = false,
-    SpeedHack = false,
     AutoReset = true,
-    AntiAFK = true,
-    RoleNotifier = true,
+    ResetTime = 90, -- Смерть каждые 90 секунд
 }
 
 local collected = {}
-local highlights = {}
-local roleCache = {}
+local flyVel
+local currentTarget = nil
+local farmStartTime = nil
 
 -- 1. Поиск монет
 local function getCoins()
@@ -36,147 +31,46 @@ local function getCoins()
     return list
 end
 
--- 2. Определение роли
-local function detectRole(plr)
-    if not plr.Character then return "Innocent" end
-    local attrRole = plr:GetAttribute("Role") or plr.Character:GetAttribute("Role")
-    if attrRole then
-        if tostring(attrRole):lower():find("murder") then return "Murderer" end
-        if tostring(attrRole):lower():find("sheriff") then return "Sheriff" end
-    end
-    for _, t in ipairs(plr.Character:GetChildren()) do
-        if t:IsA("Tool") then
-            if t.Name:lower():find("knife") then return "Murderer" end
-            if t.Name:lower():find("gun") or t.Name:lower():find("revolver") then return "Sheriff" end
-        end
-    end
-    local bp = plr:FindFirstChild("Backpack")
-    if bp then
-        for _, t in ipairs(bp:GetChildren()) do
-            if t:IsA("Tool") then
-                if t.Name:lower():find("knife") then return "Murderer" end
-                if t.Name:lower():find("gun") or t.Name:lower():find("revolver") then return "Sheriff" end
-            end
-        end
-    end
-    return "Innocent"
-end
-
--- 3. ESP Ролей
-local function updateESP()
-    for _, plr in ipairs(Players:GetPlayers()) do
-        if plr ~= LP and plr.Character then
-            local role = detectRole(plr)
-            if roleCache[plr] ~= role then roleCache[plr] = role end
-            if CONFIG.ESP_Roles then
-                local show = false
-                if role == "Murderer" or role == "Sheriff" then show = true
-                elseif role == "Innocent" and roleCache[plr] then show = true end
-
-                if show then
-                    if not highlights[plr] then
-                        local hl = Instance.new("Highlight")
-                        hl.Adornee = plr.Character
-                        hl.Parent = plr.Character
-                        highlights[plr] = hl
-                    end
-                    local hl = highlights[plr]
-                    if role == "Murderer" then hl.FillColor = Color3.fromRGB(255, 0, 0)
-                    elseif role == "Sheriff" then hl.FillColor = Color3.fromRGB(0, 170, 255)
-                    else hl.FillColor = Color3.fromRGB(0, 255, 0) end
-                else
-                    if highlights[plr] then highlights[plr]:Destroy(); highlights[plr] = nil end
-                end
-            else
-                if highlights[plr] then highlights[plr]:Destroy(); highlights[plr] = nil end
-            end
-        end
-    end
-end
-RunService.Heartbeat:Connect(updateESP)
-
--- 4. Уведомитель ролей
-local notified = false
-RunService.Heartbeat:Connect(function()
-    if not CONFIG.RoleNotifier or notified then return end
-    local char = LP.Character
-    if char then
-        local role = detectRole(LP)
-        if role == "Murderer" then
-            game:GetService("StarterGui"):SetCore("SendNotification", {Title="Роль", Text="Ты Убийца!", Duration=5})
-            notified = true
-        elseif role == "Sheriff" then
-            game:GetService("StarterGui"):SetCore("SendNotification", {Title="Роль", Text="Ты Шериф!", Duration=5})
-            notified = true
-        end
-    end
-end)
-LP.CharacterAdded:Connect(function() notified = false; roleCache = {} end)
-
--- 5. Тихий прицел
-RunService.RenderStepped:Connect(function()
-    if not CONFIG.SilentAim then return end
-    local hrp = LP.Character and LP.Character:FindFirstChild("HumanoidRootPart")
-    if not hrp then return end
-    local target = nil
-    local dist = 500
-    for _, plr in ipairs(Players:GetPlayers()) do
-        if plr ~= LP and plr.Character then
-            local role = detectRole(plr)
-            if role == "Murderer" or role == "Sheriff" then
-                local thrp = plr.Character:FindFirstChild("HumanoidRootPart")
-                if thrp and (thrp.Position - hrp.Position).Magnitude < dist then
-                    dist = (thrp.Position - hrp.Position).Magnitude
-                    target = thrp
-                end
-            end
-        end
-    end
-    if target then workspace.CurrentCamera.CFrame = CFrame.new(workspace.CurrentCamera.CFrame.Position, target.Position) end
-end)
-
--- 6. Ноклип + Fly + Speed
+-- 2. Ноклип
 RunService.Stepped:Connect(function()
-    if not LP.Character then return end
-    if CONFIG.Noclip or CONFIG.AutoFarm or CONFIG.Fly then
-        for _, p in ipairs(LP.Character:GetDescendants()) do
-            if p:IsA("BasePart") then p.CanCollide = false end
+    if not CONFIG.Noclip and not CONFIG.AutoFarm then return end
+    local char = LP.Character
+    if not char then return end
+    for _, p in ipairs(char:GetDescendants()) do
+        if p:IsA("BasePart") then p.CanCollide = false end
+    end
+end)
+
+-- 3. АВТО-СМЕРТЬ И ПЕРЕХОД НА ДРУГОЙ СЕРВЕР
+task.spawn(function()
+    while true do
+        task.wait(1)
+        if CONFIG.AutoReset and CONFIG.AutoFarm then
+            if not farmStartTime then farmStartTime = tick() end
+            if tick() - farmStartTime >= CONFIG.ResetTime then
+                print("Прошло 90 секунд! Переход на другой сервер...")
+                -- Телепортируемся на другой сервер (Server Hop)
+                local success, err = pcall(function()
+                    TeleportService:Teleport(game.PlaceId, LP)
+                end)
+                if not success then
+                    print("Ошибка телепорта: ", err)
+                    -- Если не получилось, пробуем еще раз через 5 секунд
+                    task.wait(5)
+                    pcall(function() TeleportService:Teleport(game.PlaceId, LP) end)
+                end
+                -- Сбрасываем таймер и память
+                farmStartTime = tick()
+                collected = {}
+                task.wait(10) -- Ждем, пока загрузится новый сервер
+            end
+        else
+            farmStartTime = nil
         end
     end
-    if CONFIG.SpeedHack then
-        local hum = LP.Character:FindFirstChildOfClass("Humanoid")
-        if hum then hum.WalkSpeed = 50 end
-    end
 end)
 
-local manualVel
-RunService.RenderStepped:Connect(function()
-    if not CONFIG.Fly then 
-        if manualVel then manualVel:Destroy(); manualVel = nil end
-        return 
-    end
-    local hrp = LP.Character and LP.Character:FindFirstChild("HumanoidRootPart")
-    if not hrp then return end
-    if not manualVel then
-        manualVel = Instance.new("BodyVelocity")
-        manualVel.MaxForce = Vector3.new(math.huge, math.huge, math.huge)
-        manualVel.Parent = hrp
-    end
-    local camera = workspace.CurrentCamera
-    local dir = Vector3.new()
-    if UIS:IsKeyDown(Enum.KeyCode.W) then dir = dir + camera.CFrame.LookVector end
-    if UIS:IsKeyDown(Enum.KeyCode.S) then dir = dir - camera.CFrame.LookVector end
-    if UIS:IsKeyDown(Enum.KeyCode.A) then dir = dir - camera.CFrame.RightVector end
-    if UIS:IsKeyDown(Enum.KeyCode.D) then dir = dir + camera.CFrame.RightVector end
-    if UIS:IsKeyDown(Enum.KeyCode.Space) then dir = dir + Vector3.new(0,1,0) end
-    if UIS:IsKeyDown(Enum.KeyCode.LeftControl) then dir = dir - Vector3.new(0,1,0) end
-    manualVel.Velocity = dir.Magnitude > 0 and dir.Unit * 50 or Vector3.new(0,0,0)
-end)
-
--- 7. АВТОФАРМ
-local flyVel
-local currentTarget = nil
-
+-- 4. АВТОФАРМ
 task.spawn(function()
     while true do
         if CONFIG.AutoFarm then
@@ -227,67 +121,13 @@ task.spawn(function()
     end
 end)
 
--- 8. АВТО-СМЕРТЬ (Проверка по лидерборду и FullBagIcon)
-task.spawn(function()
-    while true do
-        task.wait(2)
-        if CONFIG.AutoReset and CONFIG.AutoFarm then
-            local shouldDie = false
-            -- Проверка 1: Лидерборд
-            local leaderstats = LP:FindFirstChild("leaderstats")
-            if leaderstats then
-                local coins = leaderstats:FindFirstChild("Coins") or leaderstats:FindFirstChild("Монеты")
-                if coins and coins:IsA("IntValue") and coins.Value >= 40 then shouldDie = true end
-            end
-            -- Проверка 2: FullBagIcon
-            local gui = LP:FindFirstChild("PlayerGui") and LP.PlayerGui:FindFirstChild("MainGUI")
-            if gui then
-                local gameUi = gui:FindFirstChild("Game")
-                if gameUi then
-                    local coinBags = gameUi:FindFirstChild("CoinBags")
-                    if coinBags then
-                        local container = coinBags:FindFirstChild("Container")
-                        if container then
-                            local snowToken = container:FindFirstChild("SnowToken")
-                            if snowToken then
-                                local fullIcon = snowToken:FindFirstChild("FullBagIcon")
-                                if fullIcon and fullIcon.Visible then shouldDie = true end
-                            end
-                        end
-                    end
-                end
-            end
-
-            if shouldDie then
-                print("Собрано 40 монет! Респавн...")
-                local hum = LP.Character and LP.Character:FindFirstChildOfClass("Humanoid")
-                if hum then hum.Health = 0 end
-                task.wait(5)
-                collected = {}
-            end
-        end
-    end
-end)
-
--- 9. Анти-АФК
-task.spawn(function()
-    while true do
-        task.wait(60)
-        if CONFIG.AntiAFK then
-            local hum = LP.Character and LP.Character:FindFirstChildOfClass("Humanoid")
-            if hum then hum:Move(Vector3.new(math.random(-1,1), 0, math.random(-1,1)), Vector3.new(0,0,0)) end
-        end
-    end
-end)
-
--- 10. UI (С кнопкой открытия)
+-- 5. UI
 local gui = Instance.new("ScreenGui")
 gui.Name = "ExsutClubUI"
 gui.ResetOnSpawn = false
 gui.IgnoreGuiInset = true
 gui.Parent = LP:WaitForChild("PlayerGui")
 
--- Кнопка ОТКРЫТЬ МЕНЮ (по центру сверху)
 local openBtn = Instance.new("TextButton")
 openBtn.Size = UDim2.new(0, 200, 0, 40)
 openBtn.Position = UDim2.new(0.5, -100, 0, 20)
@@ -303,89 +143,46 @@ local sStroke = Instance.new("UIStroke", openBtn)
 sStroke.Color = Color3.fromRGB(0, 170, 255)
 sStroke.Thickness = 2
 
--- Главное меню
 local main = Instance.new("Frame")
-main.Size = UDim2.new(0, 520, 0, 420)
-main.Position = UDim2.new(0.5, -260, 0.5, -210)
+main.Size = UDim2.new(0, 300, 0, 220)
+main.Position = UDim2.new(0.5, -150, 0.5, -110)
 main.BackgroundColor3 = Color3.fromRGB(10, 10, 15)
 main.BackgroundTransparency = 0.2
 main.Active = true
 main.Draggable = true
-main.ClipsDescendants = true
 main.Parent = gui
 Instance.new("UICorner", main).CornerRadius = UDim.new(0, 10)
 local stroke = Instance.new("UIStroke", main)
 stroke.Color = Color3.fromRGB(0, 170, 255)
 stroke.Thickness = 2
 
-local bgImage = Instance.new("ImageLabel")
-bgImage.Size = UDim2.new(1, 0, 1, 0)
-bgImage.BackgroundTransparency = 1
-bgImage.Image = "rbxassetid://137540618822053"
-bgImage.ImageTransparency = 0.4
-bgImage.ScaleType = Enum.ScaleType.Crop
-bgImage.Parent = main
-
-local topBar = Instance.new("Frame")
-topBar.Size = UDim2.new(1, 0, 0, 45)
-topBar.BackgroundTransparency = 0.4
-topBar.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
-topBar.Parent = main
-Instance.new("UICorner", topBar).CornerRadius = UDim.new(0, 10)
-
 local title = Instance.new("TextLabel")
-title.Size = UDim2.new(1, -80, 1, 0)
+title.Size = UDim2.new(1, 0, 0, 40)
 title.BackgroundTransparency = 1
-title.Text = "❄ EXSUT CLUB | V27"
+title.Text = "❄ EXSUT CLUB | SERVER HOP"
 title.TextColor3 = Color3.fromRGB(0, 170, 255)
 title.Font = Enum.Font.GothamBlack
-title.TextSize = 18
-title.TextXAlignment = Enum.TextXAlignment.Left
-title.Position = UDim2.new(0, 15, 0, 0)
-title.Parent = topBar
+title.TextSize = 16
+title.Parent = main
 
 local closeBtn = Instance.new("TextButton")
 closeBtn.Size = UDim2.new(0, 30, 0, 30)
-closeBtn.Position = UDim2.new(1, -40, 0, 7)
+closeBtn.Position = UDim2.new(1, -40, 0, 5)
 closeBtn.BackgroundColor3 = Color3.fromRGB(200, 30, 30)
 closeBtn.Text = "X"
 closeBtn.TextColor3 = Color3.new(1,1,1)
-closeBtn.Parent = topBar
+closeBtn.Parent = main
 Instance.new("UICorner", closeBtn).CornerRadius = UDim.new(0, 6)
 
-closeBtn.MouseButton1Click:Connect(function() 
-    main.Visible = false 
-    openBtn.Visible = true 
-end)
+closeBtn.MouseButton1Click:Connect(function() main.Visible = false; openBtn.Visible = true end)
+openBtn.MouseButton1Click:Connect(function() main.Visible = true; openBtn.Visible = false end)
 
-openBtn.MouseButton1Click:Connect(function() 
-    main.Visible = true 
-    openBtn.Visible = false 
-end)
-
-local sideBar = Instance.new("Frame")
-sideBar.Size = UDim2.new(0, 140, 1, -80)
-sideBar.Position = UDim2.new(0, 10, 0, 50)
-sideBar.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
-sideBar.BackgroundTransparency = 0.5
-sideBar.Parent = main
-Instance.new("UICorner", sideBar).CornerRadius = UDim.new(0, 6)
-
-local sideList = Instance.new("UIListLayout", sideBar)
-sideList.Padding = UDim.new(0, 8)
-sideList.HorizontalAlignment = Enum.HorizontalAlignment.Center
-
-local content = Instance.new("Frame")
-content.Size = UDim2.new(1, -160, 1, -85)
-content.Position = UDim2.new(0, 155, 0, 50)
-content.BackgroundTransparency = 1
-content.Parent = main
-
-local function createToggle(parent, text, defaultState, callback)
+local function createToggle(text, y, defaultState, callback)
     local frame = Instance.new("Frame")
-    frame.Size = UDim2.new(1, 0, 0, 35)
+    frame.Size = UDim2.new(1, -20, 0, 35)
+    frame.Position = UDim2.new(0, 10, 0, y)
     frame.BackgroundTransparency = 1
-    frame.Parent = parent
+    frame.Parent = main
     local lbl = Instance.new("TextLabel", frame)
     lbl.Size = UDim2.new(0, 200, 1, 0)
     lbl.BackgroundTransparency = 1
@@ -411,56 +208,10 @@ local function createToggle(parent, text, defaultState, callback)
     end)
 end
 
-local tabFarm = Instance.new("Frame", content)
-tabFarm.Size = UDim2.new(1, 0, 1, 0)
-tabFarm.BackgroundTransparency = 1
-Instance.new("UIListLayout", tabFarm).Padding = UDim.new(0, 8)
+createToggle("💰 Автофарм", 50, false, function(s) 
+    CONFIG.AutoFarm = s 
+    if s then farmStartTime = tick() else farmStartTime = nil end
+end)
+createToggle("🌐 Server Hop (Смена сервера)", 90, true, function(s) CONFIG.AutoReset = s end)
 
-local tabVisual = Instance.new("Frame", content)
-tabVisual.Size = UDim2.new(1, 0, 1, 0)
-tabVisual.BackgroundTransparency = 1
-tabVisual.Visible = false
-Instance.new("UIListLayout", tabVisual).Padding = UDim.new(0, 8)
-
-local tabMisc = Instance.new("Frame", content)
-tabMisc.Size = UDim2.new(1, 0, 1, 0)
-tabMisc.BackgroundTransparency = 1
-tabMisc.Visible = false
-Instance.new("UIListLayout", tabMisc).Padding = UDim.new(0, 8)
-
-createToggle(tabFarm, "💰 Монеты Auto Farm", false, function(s) CONFIG.AutoFarm = s end)
-createToggle(tabFarm, "🔄 Авто-Смерть (40 монет)", true, function(s) CONFIG.AutoReset = s end)
-createToggle(tabFarm, "🛡️ Анти-АФК", true, function(s) CONFIG.AntiAFK = s end)
-
-createToggle(tabVisual, "👁️ Роль ESP", true, function(s) CONFIG.ESP_Roles = s end)
-createToggle(tabVisual, "🎯 Тихий прицел", false, function(s) CONFIG.SilentAim = s end)
-createToggle(tabVisual, "🔪 Убить всех", false, function(s) CONFIG.KillAll = s end)
-createToggle(tabVisual, "🌀 Fly + Noclip", false, function(s) CONFIG.Fly = s end)
-
-createToggle(tabMisc, "🛡️ Режим Бога", false, function(s) CONFIG.GodMode = s end)
-createToggle(tabMisc, "🏃 Speed Hack", false, function(s) CONFIG.SpeedHack = s end)
-createToggle(tabMisc, "🔔 Уведомитель роли", true, function(s) CONFIG.RoleNotifier = s end)
-
-local function addSideBtn(text, frameToOpen)
-    local b = Instance.new("TextButton", sideBar)
-    b.Size = UDim2.new(0, 120, 0, 30)
-    b.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
-    b.BackgroundTransparency = 0.5
-    b.Text = text
-    b.TextColor3 = Color3.fromRGB(0, 170, 255)
-    b.Font = Enum.Font.GothamBold
-    b.TextSize = 13
-    Instance.new("UICorner", b).CornerRadius = UDim.new(0, 4)
-    b.MouseButton1Click:Connect(function()
-        tabFarm.Visible = false
-        tabVisual.Visible = false
-        tabMisc.Visible = false
-        frameToOpen.Visible = true
-    end)
-end
-
-addSideBtn("💰 Автофарм", tabFarm)
-addSideBtn("👁️ Визуал", tabVisual)
-addSideBtn("⚙️ Миск", tabMisc)
-
-print("ExsutClub V27 загружен! Проверка FullBagIcon + Leaderboard.")
+print("ExsutClub V30 загружен! Server Hop активен.")
