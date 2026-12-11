@@ -1,19 +1,17 @@
 --============================================================
--- ExsutClub v28 (SUPERIOR PREMIUM - PART 1)
+-- ExsutClub v30 (FINAL MEGA SCRIPT)
 --============================================================
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local UIS = game:GetService("UserInputService")
 local TweenService = game:GetService("TweenService")
-local Lighting = game:GetService("Lighting")
 local LP = Players.LocalPlayer
 
 local SCRIPT_RUNNING = false
-
 local CONFIG = {
-    FarmMode = "None", -- "Walk", "TP", "Silent"
-    Speed = 60,
-    Noclip = false,
+    FarmMode = "None", -- "Walk", "Fly", "Silent"
+    Speed = 100,
+    Noclip = true,
     ESP = true,
     Invisible = false,
     Aimbot = false,
@@ -27,33 +25,17 @@ local function getChar() return LP.Character end
 local function getHRP() local c = getChar(); return c and c:FindFirstChild("HumanoidRootPart") end
 local function getHum() local c = getChar(); return c and c:FindFirstChildOfClass("Humanoid") end
 
---==================== НЕВИДИМОСТЬ ====================
+--==================== ФУНКЦИИ ПЕРСОНАЖА ====================
 local function toggleInvisible(state)
     local char = getChar()
     if not char then return end
     for _, part in ipairs(char:GetDescendants()) do
         if part:IsA("BasePart") and part.Name ~= "HumanoidRootPart" then
             part.Transparency = state and 1 or 0
-        elseif part:IsA("Decal") or part:IsA("Texture") then
-            part.Transparency = state and 1 or 0
         end
     end
 end
 
---==================== ФЛИНГ ====================
-local function flingPlayer(plr)
-    if plr == LP or not plr.Character then return end
-    local hrp = plr.Character:FindFirstChild("HumanoidRootPart")
-    if hrp then
-        local bv = Instance.new("BodyAngularVelocity")
-        bv.MaxTorque = Vector3.new(math.huge, math.huge, math.huge)
-        bv.AngularVelocity = Vector3.new(10000, 10000, 10000)
-        bv.Parent = hrp
-        task.delay(1, function() if bv then bv:Destroy() end end)
-    end
-end
-
---==================== ФЕЙК СКИНЫ ====================
 local function toggleFakeHeadless(state)
     local char = getChar()
     if not char then return end
@@ -62,11 +44,6 @@ local function toggleFakeHeadless(state)
         head.Transparency = state and 1 or 0
         local face = head:FindFirstChild("face")
         if face then face.Transparency = state and 1 or 0 end
-    end
-    for _, v in ipairs(char:GetChildren()) do
-        if v:IsA("Accessory") and (v.Name:find("Hair") or v.Name:find("Hat")) then
-            v:Destroy()
-        end
     end
 end
 
@@ -85,7 +62,19 @@ local function toggleFakeKorblox(state)
     end
 end
 
---==================== ESP ====================
+local function flingPlayer(plr)
+    if plr == LP or not plr.Character then return end
+    local hrp = plr.Character:FindFirstChild("HumanoidRootPart")
+    if hrp then
+        local bv = Instance.new("BodyAngularVelocity")
+        bv.MaxTorque = Vector3.new(math.huge, math.huge, math.huge)
+        bv.AngularVelocity = Vector3.new(10000, 10000, 10000)
+        bv.Parent = hrp
+        task.delay(1, function() if bv then bv:Destroy() end end)
+    end
+end
+
+--==================== РОЛИ И ESP ====================
 local highlights = {}
 local function detectRole(plr)
     if not plr.Character then return "Innocent" end
@@ -126,7 +115,7 @@ local function updateESP()
     end
 end
 
---==================== АИМБОТ И АВТО-ВЫСТРЕЛ ====================
+--==================== АИМБОТ ====================
 RunService.RenderStepped:Connect(function()
     if not SCRIPT_RUNNING then return end
     local myHrp = getHRP()
@@ -181,16 +170,14 @@ RunService.Stepped:Connect(function()
     end
 end)
 
---==================== ИСПРАВЛЕННЫЙ АВТОФАРМ ====================
+--==================== ФАРМ (3 ВАРИАНТА) ====================
 local function isInLobby()
-    -- В лобби нет папки с монетами
     local folder = workspace:FindFirstChild("Coins") or workspace:FindFirstChild("Coin_Server")
     return not folder or #folder:GetChildren() == 0
 end
 
 local function getCoins()
     local list = {}
-    -- Ищем по всем возможным названиям и папкам
     for _, obj in ipairs(workspace:GetDescendants()) do
         if obj:IsA("BasePart") or obj:IsA("Model") then
             if obj.Name:lower():find("coin") or obj.Name:lower():find("money") then
@@ -200,6 +187,11 @@ local function getCoins()
         end
     end
     return list
+end
+
+local flyVelocity
+local function stopFly()
+    if flyVelocity then flyVelocity:Destroy(); flyVelocity = nil end
 end
 
 task.spawn(function()
@@ -215,33 +207,42 @@ task.spawn(function()
             
             if best then
                 if CONFIG.FarmMode == "Walk" then
+                    stopFly()
                     local hum = getHum()
                     if hum then 
                         hum.WalkSpeed = CONFIG.Speed
                         hum:MoveTo(best.Position) 
                     end
                     task.wait(0.5)
-                elseif CONFIG.FarmMode == "TP" then
-                    pcall(function()
-                        TweenService:Create(hrp, TweenInfo.new(1.5, Enum.EasingStyle.Linear), {CFrame = CFrame.new(best.Position + Vector3.new(0, 3, 0))}):Play()
-                    end)
-                    task.wait(1.5)
-                elseif CONFIG.FarmMode == "Silent" then
-                    pcall(function()
-                        hrp.CFrame = CFrame.new(best.Position + Vector3.new(0, 3, 0))
-                    end)
+                elseif CONFIG.FarmMode == "Fly" then
+                    if not flyVelocity then
+                        flyVelocity = Instance.new("BodyVelocity")
+                        flyVelocity.Name = "FarmFly"
+                        flyVelocity.MaxForce = Vector3.new(math.huge, math.huge, math.huge)
+                        flyVelocity.Parent = hrp
+                    end
+                    local targetPos = Vector3.new(best.Position.X, best.Position.Y, best.Position.Z)
+                    flyVelocity.Velocity = (targetPos - hrp.Position).Unit * CONFIG.Speed
                     task.wait(0.1)
+                elseif CONFIG.FarmMode == "Silent" then
+                    stopFly()
+                    pcall(function()
+                        hrp.CFrame = CFrame.new(best.Position + Vector3.new(0, 2, 0))
+                    end)
+                    task.wait(0.15)
                 end
             else
+                stopFly()
                 task.wait(0.5)
             end
         else
+            stopFly()
             task.wait(0.5)
         end
     end
 end)
 
---==================== АНТИ-АФК И АВТО-РЕСТАРТ ====================
+--==================== АНТИ-АФК И РЕСТАРТ ====================
 task.spawn(function()
     while true do
         task.wait(30)
@@ -404,7 +405,7 @@ local function createToggle(parent, text, defaultState, callback)
     end)
 end
 
--- Красивый и удобный слайдер (не двигает панель)
+-- Ползунок (Окно больше не двигается)
 local function createSlider(parent, text, min, max, default, callback)
     local frame = Instance.new("Frame")
     frame.Size = UDim2.new(1, 0, 0, 50)
@@ -449,7 +450,7 @@ local function createSlider(parent, text, min, max, default, callback)
     bar.InputBegan:Connect(function(input) 
         if input.UserInputType == Enum.UserInputType.MouseButton1 then 
             dragging = true 
-            main.Active = false -- Отключаем перетаскивание панели
+            main.Active = false
         end 
     end)
     UIS.InputEnded:Connect(function(input) 
@@ -473,17 +474,15 @@ local function createSlider(parent, text, min, max, default, callback)
     end)
 end
 
--- Вкладки
 local tabFarm = Instance.new("Frame", content)
 tabFarm.Size = UDim2.new(1, 0, 1, 0)
 tabFarm.BackgroundTransparency = 1
 tabFarm.Visible = true 
 Instance.new("UIListLayout", tabFarm).Padding = UDim.new(0, 8)
-
 createToggle(tabFarm, "Безопасный фарм (Walk)", false, function(state) CONFIG.FarmMode = state and "Walk" or "None" end)
-createToggle(tabFarm, "Быстрый фарм (TP)", false, function(state) CONFIG.FarmMode = state and "TP" or "None" end)
+createToggle(tabFarm, "Быстрый фарм (Fly)", false, function(state) CONFIG.FarmMode = state and "Fly" or "None" end)
 createToggle(tabFarm, "Чистый ТП (Silent)", false, function(state) CONFIG.FarmMode = state and "Silent" or "None" end)
-createSlider(tabFarm, "Скорость фарма", 10, 150, 60, function(val) CONFIG.Speed = val end)
+createSlider(tabFarm, "Скорость фарма", 10, 150, 100, function(val) CONFIG.Speed = val end)
 
 local tabVisual = Instance.new("Frame", content)
 tabVisual.Size = UDim2.new(1, 0, 1, 0)
@@ -492,7 +491,7 @@ tabVisual.Visible = false
 Instance.new("UIListLayout", tabVisual).Padding = UDim.new(0, 8)
 createToggle(tabVisual, "ESP Подсветка", true, function(state) CONFIG.ESP = state end)
 createToggle(tabVisual, "Невидимость", false, function(state) toggleInvisible(state) end)
-createToggle(tabVisual, "Ноклип", false, function(state) CONFIG.Noclip = state end)
+createToggle(tabVisual, "Ноклип", true, function(state) CONFIG.Noclip = state end)
 createToggle(tabVisual, "Фейк Headless", false, function(state) toggleFakeHeadless(state) end)
 createToggle(tabVisual, "Фейк Korblox", false, function(state) toggleFakeKorblox(state) end)
 
@@ -558,4 +557,4 @@ RunService.Heartbeat:Connect(function()
     if SCRIPT_RUNNING and CONFIG.ESP then updateESP() end 
 end)
 
-print("ExsutClub v28 загружен!")
+print("ExsutClub v30 загружен!")
