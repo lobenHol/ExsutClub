@@ -1,5 +1,5 @@
 --============================================================
--- ExsutClub v7 (Fly + UI Fix + AutoFarm)
+-- ExsutClub V8 (MEGA FIX: 3 Farm Modes + Fly)
 --============================================================
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
@@ -9,8 +9,8 @@ local LP = Players.LocalPlayer
 
 local SCRIPT_RUNNING = false
 local CONFIG = {
-    FarmMode = "None",
-    Speed = 50,
+    FarmMode = "None", -- "Walk", "Fly", "TP"
+    Speed = 100,
     FlyEnabled = false,
     FlySpeed = 50,
     Noclip = true,
@@ -24,7 +24,7 @@ local function getChar() return LP.Character end
 local function getHRP() local c = getChar(); return c and c:FindFirstChild("HumanoidRootPart") end
 local function getHum() local c = getChar(); return c and c:FindFirstChildOfClass("Humanoid") end
 
---==================== ФЛАЙ (ПОЛЁТ) ====================
+--==================== ФЛАЙ ====================
 local flyVelocity
 local function stopFly()
     if flyVelocity then flyVelocity:Destroy(); flyVelocity = nil end
@@ -159,7 +159,7 @@ RunService.Stepped:Connect(function()
     end
 end)
 
---==================== АВТОФАРМ (ТП) ====================
+--==================== ФАРМ (3 РЕЖИМА) ====================
 local function getCoins()
     local list = {}
     for _, obj in ipairs(workspace:GetDescendants()) do
@@ -169,6 +169,14 @@ local function getCoins()
         end
     end
     return list
+end
+
+local function stopFarmFly()
+    local hrp = getHRP()
+    if hrp then
+        local bv = hrp:FindFirstChild("FarmFly")
+        if bv then bv:Destroy() end
+    end
 end
 
 task.spawn(function()
@@ -183,18 +191,37 @@ task.spawn(function()
             end
 
             if best then
-                local targetPos = best.Position + Vector3.new(0, 2, 0)
-                local direction = (targetPos - hrp.Position).Unit
-                local step = math.min((targetPos - hrp.Position).Magnitude, CONFIG.Speed / 10)
-                
-                pcall(function()
-                    hrp.CFrame = hrp.CFrame + direction * step
-                end)
-                task.wait(0.05)
+                if CONFIG.FarmMode == "Walk" then
+                    stopFarmFly()
+                    local hum = getHum()
+                    if hum then 
+                        hum.WalkSpeed = CONFIG.Speed
+                        hum:MoveTo(best.Position) 
+                    end
+                    task.wait(0.5)
+                elseif CONFIG.FarmMode == "Fly" then
+                    local bv = hrp:FindFirstChild("FarmFly")
+                    if not bv then
+                        bv = Instance.new("BodyVelocity")
+                        bv.Name = "FarmFly"
+                        bv.MaxForce = Vector3.new(math.huge, math.huge, math.huge)
+                        bv.Parent = hrp
+                    end
+                    bv.Velocity = (best.Position - hrp.Position).Unit * CONFIG.Speed
+                    task.wait(0.1)
+                elseif CONFIG.FarmMode == "TP" then
+                    stopFarmFly()
+                    pcall(function()
+                        hrp.CFrame = CFrame.new(best.Position + Vector3.new(0, 2, 0))
+                    end)
+                    task.wait(0.15)
+                end
             else
+                stopFarmFly()
                 task.wait(0.5)
             end
         else
+            stopFarmFly()
             task.wait(0.5)
         end
     end
@@ -210,7 +237,6 @@ task.spawn(function()
         end
     end
 end)
-
 --==================== UI ====================
 local gui = Instance.new("ScreenGui")
 gui.Name = "ExsutClubUI"
@@ -251,7 +277,7 @@ Instance.new("UICorner", topBar).CornerRadius = UDim.new(0, 10)
 local title = Instance.new("TextLabel")
 title.Size = UDim2.new(1, -80, 1, 0)
 title.BackgroundTransparency = 1
-title.Text = "❄ EXSUT CLUB | V7"
+title.Text = "❄ EXSUT CLUB | V8"
 title.TextColor3 = Color3.fromRGB(0, 170, 255)
 title.Font = Enum.Font.GothamBlack
 title.TextSize = 18
@@ -410,12 +436,14 @@ local function createSlider(parent, text, min, max, default, callback)
     end)
 end
 
-createToggle(tabFarm, "Включить Автофарм (ТП)", false, function(state) CONFIG.FarmMode = state and "TP" or "None" end)
-createSlider(tabFarm, "Задержка ТП", 0.05, 1, 0.15, function(val) CONFIG.Speed = val end)
+createToggle(tabFarm, "Безопасный фарм (Walk)", false, function(state) CONFIG.FarmMode = state and "Walk" or "None" end)
+createToggle(tabFarm, "Быстрый фарм (Fly)", false, function(state) CONFIG.FarmMode = state and "Fly" or "None" end)
+createToggle(tabFarm, "Чистый ТП (Silent)", false, function(state) CONFIG.FarmMode = state and "TP" or "None" end)
+createSlider(tabFarm, "Скорость фарма", 10, 150, 100, function(val) CONFIG.Speed = val end)
 
 createToggle(tabVisual, "ESP Подсветка", true, function(state) CONFIG.ESP = state end)
 createToggle(tabVisual, "Невидимость", false, function(state) toggleInvisible(state) end)
-createToggle(tabVisual, "Ноклип (Авто)", true, function(state) CONFIG.Noclip = state end)
+createToggle(tabVisual, "Ноклип", true, function(state) CONFIG.Noclip = state end)
 
 createToggle(tabAim, "Аимбот (Убийца)", false, function(state) CONFIG.Aimbot = state; CONFIG.AimbotTarget = "Murderer" end)
 createToggle(tabAim, "Аимбот (Шериф)", false, function(state) CONFIG.Aimbot = state; CONFIG.AimbotTarget = "Sheriff" end)
@@ -466,4 +494,4 @@ RunService.Heartbeat:Connect(function()
     if SCRIPT_RUNNING and CONFIG.ESP then updateESP() end 
 end)
 
-print("ExsutClub V7 загружен! Добавлен полёт.")
+print("ExsutClub V8 загружен! 3 режима фарма + Флай.")
