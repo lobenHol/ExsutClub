@@ -1,5 +1,5 @@
 --============================================================
--- ExsutClub V36 | MEGA HUB (Кнопки + Аватарка)
+-- ExsutClub V37 | MEGA HUB (Жесткая проверка на лобби)
 --============================================================
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
@@ -35,7 +35,20 @@ local currentTarget = nil
 local farmStartTime = nil
 local originalSizes = {}
 
--- 1. Поиск монет
+-- 1. Функция проверки лобби (по интерфейсу)
+local function isInLobby()
+    local gui = LP:FindFirstChild("PlayerGui")
+    if not gui then return true end
+    -- Ищем надпись "Игра начинается через..." или таймер
+    for _, v in ipairs(gui:GetDescendants()) do
+        if v:IsA("TextLabel") and (v.Text:find("Игра начинается") or v.Text:find("Waiting for your turn")) then
+            return true
+        end
+    end
+    return false
+end
+
+-- 2. Поиск монет
 local function getCoins()
     local list = {}
     if #collected > 500 then collected = {} end
@@ -47,7 +60,7 @@ local function getCoins()
     return list
 end
 
--- 2. Определение роли
+-- 3. Определение роли
 local function detectRole(plr)
     if not plr.Character then return "Innocent" end
     local attrRole = plr:GetAttribute("Role") or plr.Character:GetAttribute("Role")
@@ -73,7 +86,7 @@ local function detectRole(plr)
     return "Innocent"
 end
 
--- 3. ESP Ролей
+-- 4. ESP Ролей
 local function updateESP()
     for _, plr in ipairs(Players:GetPlayers()) do
         if plr ~= LP and plr.Character then
@@ -106,7 +119,7 @@ local function updateESP()
 end
 RunService.Heartbeat:Connect(updateESP)
 
--- 4. Уведомитель ролей
+-- 5. Уведомитель ролей
 local notified = false
 RunService.Heartbeat:Connect(function()
     if not CONFIG.RoleNotifier or notified then return end
@@ -124,7 +137,7 @@ RunService.Heartbeat:Connect(function()
 end)
 LP.CharacterAdded:Connect(function() notified = false; roleCache = {} end)
 
--- 5. Тихий прицел
+-- 6. Тихий прицел
 RunService.RenderStepped:Connect(function()
     if not CONFIG.SilentAim then return end
     local hrp = LP.Character and LP.Character:FindFirstChild("HumanoidRootPart")
@@ -146,14 +159,14 @@ RunService.RenderStepped:Connect(function()
     if target then workspace.CurrentCamera.CFrame = CFrame.new(workspace.CurrentCamera.CFrame.Position, target.Position) end
 end)
 
--- 6. Режим Бога
+-- 7. Режим Бога
 RunService.Heartbeat:Connect(function()
     if not CONFIG.GodMode then return end
     local hum = LP.Character and LP.Character:FindFirstChildOfClass("Humanoid")
     if hum then hum.Health = hum.MaxHealth end
 end)
 
--- 7. Big Hitbox
+-- 8. Big Hitbox
 RunService.Heartbeat:Connect(function()
     if not CONFIG.BigHitbox then return end
     local char = LP.Character
@@ -167,7 +180,7 @@ RunService.Heartbeat:Connect(function()
     end
 end)
 
--- 8. Gun Grabber
+-- 9. Gun Grabber
 task.spawn(function()
     while true do
         task.wait(0.5)
@@ -187,7 +200,7 @@ task.spawn(function()
     end
 end)
 
--- 9. Infinite Jump
+-- 10. Infinite Jump
 UIS.JumpRequest:Connect(function()
     if CONFIG.InfiniteJump then
         local char = LP.Character
@@ -198,7 +211,7 @@ UIS.JumpRequest:Connect(function()
     end
 end)
 
--- 10. Ноклип + Fly + Speed
+-- 11. Ноклип + Fly + Speed
 RunService.Stepped:Connect(function()
     if not LP.Character then return end
     if CONFIG.Noclip or CONFIG.AutoFarm or CONFIG.Fly then
@@ -236,15 +249,22 @@ RunService.RenderStepped:Connect(function()
     manualVel.Velocity = dir.Magnitude > 0 and dir.Unit * 50 or Vector3.new(0,0,0)
 end)
 
--- 11. АВТОФАРМ
+-- 12. АВТОФАРМ (Жесткая проверка лобби)
 task.spawn(function()
     while true do
         if CONFIG.AutoFarm then
+            -- Если мы в лобби, ждем
+            if isInLobby() then
+                task.wait(1)
+                continue
+            end
+
             local coins = getCoins()
             if #coins == 0 then
                 task.wait(1)
                 continue
             end
+
             local hrp = LP.Character and LP.Character:FindFirstChild("HumanoidRootPart")
             if hrp then
                 if CONFIG.AntiMurderer then
@@ -311,18 +331,20 @@ task.spawn(function()
     end
 end)
 
--- 12. АВТО-СМЕРТЬ
+-- 13. АВТО-СМЕРТЬ
 task.spawn(function()
     while true do
         task.wait(1)
         if CONFIG.AutoReset and CONFIG.AutoFarm then
-            if not farmStartTime then farmStartTime = tick() end
-            if tick() - farmStartTime >= CONFIG.ResetTime then
-                local hum = LP.Character and LP.Character:FindFirstChildOfClass("Humanoid")
-                if hum then hum.Health = 0 end
-                task.wait(5)
-                collected = {}
-                farmStartTime = tick()
+            if not isInLobby() then
+                if not farmStartTime then farmStartTime = tick() end
+                if tick() - farmStartTime >= CONFIG.ResetTime then
+                    local hum = LP.Character and LP.Character:FindFirstChildOfClass("Humanoid")
+                    if hum then hum.Health = 0 end
+                    task.wait(5)
+                    collected = {}
+                    farmStartTime = tick()
+                end
             end
         else
             farmStartTime = nil
@@ -330,7 +352,7 @@ task.spawn(function()
     end
 end)
 
--- 13. Анти-АФК
+-- 14. Анти-АФК
 task.spawn(function()
     while true do
         task.wait(60)
@@ -341,7 +363,7 @@ task.spawn(function()
     end
 end)
 
--- 14. АВТО-РЕКОННЕКТ
+-- 15. АВТО-РЕКОННЕКТ
 LP.OnTeleport:Connect(function()
     if CONFIG.AutoFarm and CONFIG.AutoReconnect then
         task.wait(5)
@@ -349,7 +371,7 @@ LP.OnTeleport:Connect(function()
     end
 end)
 
--- 15. UI
+-- 16. UI
 local gui = Instance.new("ScreenGui")
 gui.Name = "ExsutClubUI"
 gui.ResetOnSpawn = false
@@ -403,7 +425,7 @@ Instance.new("UICorner", topBar).CornerRadius = UDim.new(0, 10)
 local title = Instance.new("TextLabel")
 title.Size = UDim2.new(1, -80, 1, 0)
 title.BackgroundTransparency = 1
-title.Text = "❄ EXSUT CLUB | V36"
+title.Text = "❄ EXSUT CLUB | V37"
 title.TextColor3 = Color3.fromRGB(0, 170, 255)
 title.Font = Enum.Font.GothamBlack
 title.TextSize = 18
@@ -521,7 +543,6 @@ hopBtn.MouseButton1Click:Connect(function()
     pcall(function() TeleportService:Teleport(game.PlaceId, LP) end)
 end)
 
--- Нижняя панель с аватаркой и Telegram
 local bottomFrame = Instance.new("Frame", main)
 bottomFrame.Size = UDim2.new(1, 0, 0, 50)
 bottomFrame.Position = UDim2.new(0, 0, 1, -50)
@@ -573,4 +594,4 @@ addSideBtn("💰 Автофарм", tabFarm)
 addSideBtn("👁️ Визуал", tabVisual)
 addSideBtn("⚙️ Миск", tabMisc)
 
-print("ExsutClub V36 загружен! Кнопки и Аватарка исправлены.")
+print("ExsutClub V37 загружен! Жесткая проверка лобби.")
