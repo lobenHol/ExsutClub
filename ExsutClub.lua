@@ -1,5 +1,5 @@
 --============================================================
--- ExsutClub v15 | ULTIMATE 24/7 + UI
+-- ExsutClub | UnderMap Farm (Фикс: Высота 5 + Ноклип)
 --============================================================
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
@@ -8,7 +8,7 @@ local LP = Players.LocalPlayer
 
 local CONFIG = {
     AutoFarm = false,
-    FarmHeight = 3,
+    FarmHeight = 5,   -- Высота под картой (5 стадов - безопасно)
     FarmSpeed = 60,
     Noclip = true,
     FlyEnabled = false,
@@ -82,7 +82,7 @@ local function updateESP()
 end
 RunService.Heartbeat:Connect(updateESP)
 
--- 4. Ноклип + Спид + Ручной Флай
+-- 4. Ноклип (Постоянный, если включен фарм или ноклип)
 RunService.Stepped:Connect(function()
     if not LP.Character then return end
     if CONFIG.Noclip or CONFIG.AutoFarm or CONFIG.FlyEnabled then
@@ -96,6 +96,7 @@ RunService.Stepped:Connect(function()
     end
 end)
 
+-- 5. Ручной Флай
 RunService.RenderStepped:Connect(function()
     if not CONFIG.FlyEnabled then 
         if manualVel then manualVel:Destroy(); manualVel = nil end
@@ -119,7 +120,7 @@ RunService.RenderStepped:Connect(function()
     manualVel.Velocity = dir.Magnitude > 0 and dir.Unit * 60 or Vector3.new(0,0,0)
 end)
 
--- 5. Анти-АФК и Авто-Рестарт
+-- 6. Анти-АФК и Авто-Рестарт
 task.spawn(function()
     while true do
         task.wait(60)
@@ -151,7 +152,7 @@ task.spawn(function()
     end
 end)
 
--- 6. Автофарм под картой
+-- 7. Автофарм (Полет под картой с постоянным ноклипом)
 local function flyToUnderMap(targetPos, duration)
     local hrp = LP.Character and LP.Character:FindFirstChild("HumanoidRootPart")
     if not hrp then return end
@@ -198,7 +199,7 @@ task.spawn(function()
     end
 end)
 
--- 7. Меню (Вкладки и дизайн)
+-- 8. Меню (Вкладки и дизайн)
 local gui = Instance.new("ScreenGui")
 gui.Name = "ExsutClubUI"
 gui.ResetOnSpawn = false
@@ -357,4 +358,4 @@ addSideBtn("Автофарм", tabFarm)
 addSideBtn("Визуал", tabVisual)
 addSideBtn("Миск", tabMisc)
 
-print("ExsutClub v15 MEGA загружен! Всё в одном.")
+print("ExsutClub v15 MEGA (Height 5 + Noclip) загружен!")
