@@ -1,5 +1,5 @@
 --============================================================
--- ExsutClub v27 (3 Farm Modes + Speed Slider + Premium UI)
+-- ExsutClub v28 (SUPERIOR PREMIUM - PART 1)
 --============================================================
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
@@ -12,7 +12,7 @@ local SCRIPT_RUNNING = false
 
 local CONFIG = {
     FarmMode = "None", -- "Walk", "TP", "Silent"
-    Speed = 60,        -- Скорость фарма
+    Speed = 60,
     Noclip = false,
     ESP = true,
     Invisible = false,
@@ -181,19 +181,22 @@ RunService.Stepped:Connect(function()
     end
 end)
 
---==================== АВТОФАРМ (3 РЕЖИМА) ====================
+--==================== ИСПРАВЛЕННЫЙ АВТОФАРМ ====================
 local function isInLobby()
-    local coinsFolder = workspace:FindFirstChild("Coins")
-    return not coinsFolder or #coinsFolder:GetChildren() == 0
+    -- В лобби нет папки с монетами
+    local folder = workspace:FindFirstChild("Coins") or workspace:FindFirstChild("Coin_Server")
+    return not folder or #folder:GetChildren() == 0
 end
 
 local function getCoins()
     local list = {}
-    local folder = workspace:FindFirstChild("Coins")
-    if folder then
-        for _, obj in ipairs(folder:GetChildren()) do
-            local part = obj:IsA("BasePart") and obj or obj:FindFirstChildWhichIsA("BasePart")
-            if part then table.insert(list, part) end
+    -- Ищем по всем возможным названиям и папкам
+    for _, obj in ipairs(workspace:GetDescendants()) do
+        if obj:IsA("BasePart") or obj:IsA("Model") then
+            if obj.Name:lower():find("coin") or obj.Name:lower():find("money") then
+                local part = obj:IsA("BasePart") and obj or obj:FindFirstChildWhichIsA("BasePart")
+                if part then table.insert(list, part) end
+            end
         end
     end
     return list
@@ -212,18 +215,18 @@ task.spawn(function()
             
             if best then
                 if CONFIG.FarmMode == "Walk" then
-                    -- БЕЗОПАСНЫЙ РЕЖИМ (Ходьба)
                     local hum = getHum()
-                    if hum then hum:MoveTo(best.Position) end
+                    if hum then 
+                        hum.WalkSpeed = CONFIG.Speed
+                        hum:MoveTo(best.Position) 
+                    end
                     task.wait(0.5)
                 elseif CONFIG.FarmMode == "TP" then
-                    -- БЫСТРЫЙ РЕЖИМ (Телепорт с анимацией)
                     pcall(function()
-                        TweenService:Create(hrp, TweenInfo.new(0.2, Enum.EasingStyle.Linear), {CFrame = CFrame.new(best.Position + Vector3.new(0, 3, 0))}):Play()
+                        TweenService:Create(hrp, TweenInfo.new(1.5, Enum.EasingStyle.Linear), {CFrame = CFrame.new(best.Position + Vector3.new(0, 3, 0))}):Play()
                     end)
-                    task.wait(0.25)
+                    task.wait(1.5)
                 elseif CONFIG.FarmMode == "Silent" then
-                    -- ЧИСТЫЙ ТП (Мгновенно)
                     pcall(function()
                         hrp.CFrame = CFrame.new(best.Position + Vector3.new(0, 3, 0))
                     end)
@@ -258,7 +261,6 @@ task.spawn(function()
         end
     end
 end)
-
 --==================== UI ====================
 local gui = Instance.new("ScreenGui")
 gui.Name = "ExsutClubUI"
@@ -402,7 +404,7 @@ local function createToggle(parent, text, defaultState, callback)
     end)
 end
 
--- Ползунок скорости
+-- Красивый и удобный слайдер (не двигает панель)
 local function createSlider(parent, text, min, max, default, callback)
     local frame = Instance.new("Frame")
     frame.Size = UDim2.new(1, 0, 0, 50)
@@ -444,8 +446,18 @@ local function createSlider(parent, text, min, max, default, callback)
     Instance.new("UICorner", knob).CornerRadius = UDim.new(1, 0)
 
     local dragging = false
-    bar.InputBegan:Connect(function(input) if input.UserInputType == Enum.UserInputType.MouseButton1 then dragging = true end end)
-    UIS.InputEnded:Connect(function(input) if input.UserInputType == Enum.UserInputType.MouseButton1 then dragging = false end end)
+    bar.InputBegan:Connect(function(input) 
+        if input.UserInputType == Enum.UserInputType.MouseButton1 then 
+            dragging = true 
+            main.Active = false -- Отключаем перетаскивание панели
+        end 
+    end)
+    UIS.InputEnded:Connect(function(input) 
+        if input.UserInputType == Enum.UserInputType.MouseButton1 then 
+            dragging = false 
+            main.Active = true
+        end 
+    end)
     UIS.InputChanged:Connect(function(input)
         if dragging and input.UserInputType == Enum.UserInputType.MouseMovement then
             local mouseX = UIS:GetMouseLocation().X
@@ -501,7 +513,6 @@ Instance.new("UIListLayout", tabMisc).Padding = UDim.new(0, 8)
 createToggle(tabMisc, "Анти-АФК", true, function(state) CONFIG.AntiAFK = state end)
 createToggle(tabMisc, "Авто-Рестарт (Reset)", false, function(state) CONFIG.AutoReset = state end)
 
--- Кнопка флинга
 local flingBtn = Instance.new("TextButton", tabMisc)
 flingBtn.Size = UDim2.new(1, 0, 0, 35)
 flingBtn.BackgroundColor3 = Color3.fromRGB(200, 20, 20)
@@ -547,4 +558,4 @@ RunService.Heartbeat:Connect(function()
     if SCRIPT_RUNNING and CONFIG.ESP then updateESP() end 
 end)
 
-print("ExsutClub v27 загружен!")
+print("ExsutClub v28 загружен!")
