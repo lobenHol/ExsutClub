@@ -1,5 +1,5 @@
 --============================================================
--- ExsutClub v4 (ФИНАЛЬНЫЙ ФИКС: MainCoin)
+-- ExsutClub V5 (ФИНАЛЬНЫЙ ФИКС ВСЕХ БАГОВ)
 --============================================================
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
@@ -25,7 +25,6 @@ local function getHum() local c = getChar(); return c and c:FindFirstChildOfClas
 --==================== ТОЧНЫЙ ПОИСК МОНЕТ ====================
 local function getCoins()
     local list = {}
-    -- Ищем именно MainCoin или Coin_Server (как на твоем скриншоте)
     for _, obj in ipairs(workspace:GetDescendants()) do
         if obj.Name == "MainCoin" or obj.Name == "Coin_Server" then
             local part = obj:IsA("BasePart") and obj or obj:FindFirstChildWhichIsA("BasePart")
@@ -33,11 +32,6 @@ local function getCoins()
         end
     end
     return list
-end
-
-local function isInLobby()
-    local coins = getCoins()
-    return #coins == 0
 end
 
 --==================== ФУНКЦИИ ====================
@@ -204,7 +198,7 @@ task.spawn(function()
     end
 end)
 
---==================== UI ====================
+--==================== UI (ИСПРАВЛЕНО) ====================
 local gui = Instance.new("ScreenGui")
 gui.Name = "ExsutClubUI"
 gui.ResetOnSpawn = false
@@ -244,7 +238,7 @@ Instance.new("UICorner", topBar).CornerRadius = UDim.new(0, 10)
 local title = Instance.new("TextLabel")
 title.Size = UDim2.new(1, -80, 1, 0)
 title.BackgroundTransparency = 1
-title.Text = "❄ EXSUT CLUB | V4"
+title.Text = "❄ EXSUT CLUB | V5"
 title.TextColor3 = Color3.fromRGB(0, 170, 255)
 title.Font = Enum.Font.GothamBlack
 title.TextSize = 18
@@ -279,6 +273,7 @@ content.Position = UDim2.new(0, 155, 0, 50)
 content.BackgroundTransparency = 1
 content.Parent = main
 
+-- Сначала создаем вкладки, потом к ним обращаемся
 local tabFarm = Instance.new("Frame", content)
 tabFarm.Size = UDim2.new(1, 0, 1, 0)
 tabFarm.BackgroundTransparency = 1
@@ -459,4 +454,4 @@ RunService.Heartbeat:Connect(function()
     if SCRIPT_RUNNING and CONFIG.ESP then updateESP() end 
 end)
 
-print("ExsutClub V4 загружен! Теперь ищет MainCoin.")
+print("ExsutClub V5 загружен! Фарм ищет MainCoin.")
