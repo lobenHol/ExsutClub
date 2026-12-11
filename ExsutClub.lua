@@ -1,5 +1,5 @@
 --============================================================
--- ExsutClub V21 | MEGA HUB (Part 1: Logic)
+-- ExsutClub V22 | MEGA HUB (Fix Auto-Death)
 --============================================================
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
@@ -16,14 +16,12 @@ local CONFIG = {
     GodMode = false,
     Fly = false,
     SpeedHack = false,
-    JumpPower = 50,
     AutoReset = true,
     AntiAFK = true,
     RoleNotifier = true,
 }
 
 local collected = {}
-local flyVel, manualVel
 local highlights = {}
 
 -- 1. Поиск монет
@@ -68,7 +66,7 @@ local function updateESP()
 end
 RunService.Heartbeat:Connect(updateESP)
 
--- 3. Уведомитель ролей (в начале раунда)
+-- 3. Уведомитель ролей
 local notified = false
 RunService.Heartbeat:Connect(function()
     if not CONFIG.RoleNotifier or notified then return end
@@ -89,35 +87,32 @@ RunService.Heartbeat:Connect(function()
 end)
 LP.CharacterAdded:Connect(function() notified = false end)
 
--- 4. Тихий прицел и Убить всех
+-- 4. Тихий прицел
 RunService.RenderStepped:Connect(function()
-    if not CONFIG.SilentAim and not CONFIG.KillAll then return end
+    if not CONFIG.SilentAim then return end
     local hrp = LP.Character and LP.Character:FindFirstChild("HumanoidRootPart")
     if not hrp then return end
-    
-    if CONFIG.SilentAim then
-        local target = nil
-        local dist = 500
-        for _, plr in ipairs(Players:GetPlayers()) do
-            if plr ~= LP and plr.Character then
-                local role = "Innocent"
-                for _, t in ipairs(plr.Character:GetChildren()) do
-                    if t:IsA("Tool") then
-                        if t.Name:lower():find("knife") then role = "Murderer" end
-                        if t.Name:lower():find("gun") then role = "Sheriff" end
-                    end
+    local target = nil
+    local dist = 500
+    for _, plr in ipairs(Players:GetPlayers()) do
+        if plr ~= LP and plr.Character then
+            local role = "Innocent"
+            for _, t in ipairs(plr.Character:GetChildren()) do
+                if t:IsA("Tool") then
+                    if t.Name:lower():find("knife") then role = "Murderer" end
+                    if t.Name:lower():find("gun") then role = "Sheriff" end
                 end
-                if role == "Murderer" or role == "Sheriff" then
-                    local thrp = plr.Character:FindFirstChild("HumanoidRootPart")
-                    if thrp and (thrp.Position - hrp.Position).Magnitude < dist then
-                        dist = (thrp.Position - hrp.Position).Magnitude
-                        target = thrp
-                    end
+            end
+            if role == "Murderer" or role == "Sheriff" then
+                local thrp = plr.Character:FindFirstChild("HumanoidRootPart")
+                if thrp and (thrp.Position - hrp.Position).Magnitude < dist then
+                    dist = (thrp.Position - hrp.Position).Magnitude
+                    target = thrp
                 end
             end
         end
-        if target then workspace.CurrentCamera.CFrame = CFrame.new(workspace.CurrentCamera.CFrame.Position, target.Position) end
     end
+    if target then workspace.CurrentCamera.CFrame = CFrame.new(workspace.CurrentCamera.CFrame.Position, target.Position) end
 end)
 
 -- 5. Режим Бога
@@ -127,7 +122,7 @@ RunService.Heartbeat:Connect(function()
     if hum then hum.Health = hum.MaxHealth end
 end)
 
--- 6. Ноклип + Fly + Speed + Jump
+-- 6. Ноклип + Fly + Speed
 RunService.Stepped:Connect(function()
     if not LP.Character then return end
     if CONFIG.Noclip or CONFIG.AutoFarm or CONFIG.Fly then
@@ -141,6 +136,7 @@ RunService.Stepped:Connect(function()
     end
 end)
 
+local manualVel
 RunService.RenderStepped:Connect(function()
     if not CONFIG.Fly then 
         if manualVel then manualVel:Destroy(); manualVel = nil end
@@ -164,7 +160,7 @@ RunService.RenderStepped:Connect(function()
     manualVel.Velocity = dir.Magnitude > 0 and dir.Unit * 50 or Vector3.new(0,0,0)
 end)
 
--- 7. Автофарм + Авто-Рестарт
+-- 7. АВТОФАРМ
 local flyVel
 local currentTarget = nil
 
@@ -217,30 +213,22 @@ task.spawn(function()
     end
 end)
 
--- 8. Авто-Смерть при полном мешке
+-- 8. АВТО-СМЕРТЬ (По лидерборду)
 task.spawn(function()
     while true do
         task.wait(2)
         if CONFIG.AutoReset and CONFIG.AutoFarm then
-            local gui = LP.PlayerGui:FindFirstChild("MainGUI")
-            if gui then
-                local gameUi = gui:FindFirstChild("Game")
-                if gameUi then
-                    local coinBags = gameUi:FindFirstChild("CoinBags")
-                    if coinBags then
-                        local container = coinBags:FindFirstChild("Container")
-                        if container then
-                            local snowToken = container:FindFirstChild("SnowToken")
-                            if snowToken then
-                                local fullIcon = snowToken:FindFirstChild("FullBagIcon")
-                                if fullIcon and fullIcon.Visible then
-                                    local hum = LP.Character and LP.Character:FindFirstChildOfClass("Humanoid")
-                                    if hum then hum.Health = 0 end
-                                    task.wait(5)
-                                    collected = {}
-                                end
-                            end
-                        end
+            -- Ищем лидерборд (Coins)
+            local leaderstats = LP:FindFirstChild("leaderstats")
+            if leaderstats then
+                local coins = leaderstats:FindFirstChild("Coins") or leaderstats:FindFirstChild("Монеты")
+                if coins and coins:IsA("IntValue") then
+                    if coins.Value >= 40 then -- Если 40 или больше, умираем
+                        print("Собрано 40 монет! Респавн...")
+                        local hum = LP.Character and LP.Character:FindFirstChildOfClass("Humanoid")
+                        if hum then hum.Health = 0 end
+                        task.wait(5)
+                        collected = {}
                     end
                 end
             end
@@ -248,7 +236,7 @@ task.spawn(function()
     end
 end)
 
--- 9. Анти-АФК + Авто-Реконнект
+-- 9. Анти-АФК
 task.spawn(function()
     while true do
         task.wait(60)
@@ -259,15 +247,15 @@ task.spawn(function()
     end
 end)
 
+-- 10. Авто-Реконнект
 LP.OnTeleport:Connect(function()
     if CONFIG.AutoFarm then
         task.wait(5)
         game:GetService("TeleportService"):Teleport(game.PlaceId, LP)
     end
 end)
---============================================================
--- ExsutClub V21 | MEGA HUB (Part 2: UI)
---============================================================
+
+-- 11. UI (Меню)
 local gui = Instance.new("ScreenGui")
 gui.Name = "ExsutClubUI"
 gui.ResetOnSpawn = false
@@ -288,7 +276,6 @@ local stroke = Instance.new("UIStroke", main)
 stroke.Color = Color3.fromRGB(0, 170, 255)
 stroke.Thickness = 2
 
--- Фон
 local bgImage = Instance.new("ImageLabel")
 bgImage.Size = UDim2.new(1, 0, 1, 0)
 bgImage.BackgroundTransparency = 1
@@ -307,7 +294,7 @@ Instance.new("UICorner", topBar).CornerRadius = UDim.new(0, 10)
 local title = Instance.new("TextLabel")
 title.Size = UDim2.new(1, -80, 1, 0)
 title.BackgroundTransparency = 1
-title.Text = "❄ EXSUT CLUB | V21"
+title.Text = "❄ EXSUT CLUB | V22"
 title.TextColor3 = Color3.fromRGB(0, 170, 255)
 title.Font = Enum.Font.GothamBlack
 title.TextSize = 18
@@ -373,7 +360,6 @@ local function createToggle(parent, text, defaultState, callback)
     end)
 end
 
--- Вкладки
 local tabFarm = Instance.new("Frame", content)
 tabFarm.Size = UDim2.new(1, 0, 1, 0)
 tabFarm.BackgroundTransparency = 1
@@ -391,7 +377,6 @@ tabMisc.BackgroundTransparency = 1
 tabMisc.Visible = false
 Instance.new("UIListLayout", tabMisc).Padding = UDim.new(0, 8)
 
--- Наполнение
 createToggle(tabFarm, "💰 Монеты Auto Farm", false, function(s) CONFIG.AutoFarm = s end)
 createToggle(tabFarm, "🔄 Авто-Смерть (40 монет)", true, function(s) CONFIG.AutoReset = s end)
 createToggle(tabFarm, "🛡️ Анти-АФК", true, function(s) CONFIG.AntiAFK = s end)
@@ -405,7 +390,6 @@ createToggle(tabMisc, "🛡️ Режим Бога", false, function(s) CONFIG.G
 createToggle(tabMisc, "🏃 Speed Hack", false, function(s) CONFIG.SpeedHack = s end)
 createToggle(tabMisc, "🔔 Уведомитель роли", true, function(s) CONFIG.RoleNotifier = s end)
 
--- Кнопки навигации
 local function addSideBtn(text, frameToOpen)
     local b = Instance.new("TextButton", sideBar)
     b.Size = UDim2.new(0, 120, 0, 30)
@@ -428,4 +412,4 @@ addSideBtn("💰 Автофарм", tabFarm)
 addSideBtn("👁️ Визуал", tabVisual)
 addSideBtn("⚙️ Миск", tabMisc)
 
-print("ExsutClub V21 MEGA загружен! Всё готово.")
+print("ExsutClub V22 MEGA загружен! Авто-смерть по лидерборду.")
