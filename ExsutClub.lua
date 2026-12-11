@@ -1,10 +1,11 @@
 --============================================================
--- ExsutClub v9 WINTER EDITION (True Fast Fly + BG)
+-- ExsutClub v11 MEGA WINTER (Weapons + Highlight ESP + GFX)
 --============================================================
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local UIS = game:GetService("UserInputService")
 local TweenService = game:GetService("TweenService")
+local Lighting = game:GetService("Lighting")
 local LP = Players.LocalPlayer
 
 local CONFIG = {
@@ -13,18 +14,162 @@ local CONFIG = {
     AutoRespawn = true,
     MaxCoins = 50,
     Noclip = false,
-    ESP_Murderer = true,
-    ESP_Sheriff = true,
+    ESP_Highlight = true,
     AntiAFK = true,
+    Snow = false,
+    NightSaturn = false,
+    LowGfx = false,
+    BigGfx = false,
+    FakeHeadless = false,
+    FakeKorblox = false,
 }
 
 local function getChar() return LP.Character end
 local function getHRP() local c = getChar(); return c and c:FindFirstChild("HumanoidRootPart") end
 local function getHum() local c = getChar(); return c and c:FindFirstChildOfClass("Humanoid") end
 
+--==================== СНЕГ И АТМОСФЕРА ====================
+local snowParticles
+local function toggleSnow(state)
+    if state then
+        if not snowParticles then
+            snowParticles = Instance.new("ParticleEmitter")
+            snowParticles.Texture = "rbxassetid://241614153"
+            snowParticles.Rate = 200
+            snowParticles.Lifetime = NumberRange.new(5, 10)
+            snowParticles.Speed = NumberRange.new(2, 5)
+            snowParticles.SpreadAngle = Vector2.new(0, 360)
+            snowParticles.Size = NumberSequence.new(0.5)
+            snowParticles.Transparency = NumberSequence.new(0.5)
+            local attachment = Instance.new("Attachment", workspace.CurrentCamera)
+            snowParticles.Parent = attachment
+        end
+        snowParticles.Enabled = true
+    else
+        if snowParticles then snowParticles.Enabled = false end
+    end
+end
+
+local saturnGui
+local function toggleNightSaturn(state)
+    if state then
+        Lighting.TimeOfDay = "00:00:00"
+        Lighting.Ambient = Color3.fromRGB(50, 50, 80)
+        Lighting.OutdoorAmbient = Color3.fromRGB(30, 30, 60)
+        if not saturnGui then
+            saturnGui = Instance.new("ImageLabel")
+            saturnGui.Size = UDim2.new(0, 200, 0, 200)
+            saturnGui.Position = UDim2.new(0.7, 0, 0.1, 0)
+            saturnGui.BackgroundTransparency = 1
+            saturnGui.Image = "rbxassetid://175154589"
+            saturnGui.Parent = LP:WaitForChild("PlayerGui")
+        end
+        saturnGui.Visible = true
+    else
+        Lighting.TimeOfDay = "14:00:00"
+        Lighting.Ambient = Color3.fromRGB(70, 70, 70)
+        Lighting.OutdoorAmbient = Color3.fromRGB(128, 128, 128)
+        if saturnGui then saturnGui.Visible = false end
+    end
+end
+
+--==================== ГРАФИКА ====================
+local blurEffect, bloomEffect, colorEffect
+local function toggleLowGfx(state)
+    if state then
+        for _, v in ipairs(workspace:GetDescendants()) do
+            if v:IsA("ParticleEmitter") or v:IsA("Smoke") or v:IsA("Fire") or v:IsA("Sparkles") then
+                v.Enabled = false
+            end
+        end
+        Lighting.GlobalShadows = false
+        Lighting.FogEnd = 1000
+    end
+end
+
+local function toggleBigGfx(state)
+    if state then
+        if not bloomEffect then bloomEffect = Instance.new("BloomEffect", Lighting); bloomEffect.Intensity = 1; bloomEffect.Size = 24 end
+        if not colorEffect then colorEffect = Instance.new("ColorCorrectionEffect", Lighting); colorEffect.Brightness = 0.1; colorEffect.Contrast = 0.3; colorEffect.Saturation = 0.3 end
+        if not blurEffect then blurEffect = Instance.new("BlurEffect", Lighting); blurEffect.Size = 2 end
+    else
+        if bloomEffect then bloomEffect:Destroy(); bloomEffect = nil end
+        if colorEffect then colorEffect:Destroy(); colorEffect = nil end
+        if blurEffect then blurEffect:Destroy(); blurEffect = nil end
+    end
+end
+
+--==================== ФЕЙК СКИНЫ ====================
+local function toggleFakeHeadless(state)
+    local char = getChar()
+    if not char then return end
+    local head = char:FindFirstChild("Head")
+    local hat = char:FindFirstChild("Hat") or char:FindFirstChild("Hair")
+    if state then
+        if head then head.Transparency = 1 end
+        if hat then hat:Destroy() end
+    else
+        if head then head.Transparency = 0 end
+    end
+end
+
+local function toggleFakeKorblox(state)
+    local char = getChar()
+    if not char then return end
+    local leg = char:FindFirstChild("Right Leg") or char:FindFirstChild("RightUpperLeg")
+    if leg then
+        if state then
+            leg.Color = Color3.fromRGB(255, 0, 0)
+        else
+            leg.Color = Color3.fromRGB(255, 204, 0) -- Стандартный цвет
+        end
+    end
+end
+
+--==================== ESP (ПОДСВЕТКА) ====================
+local highlights = {}
+local function detectRole(plr)
+    if not plr.Character then return nil end
+    local function scan(container)
+        for _, t in ipairs(container:GetChildren()) do
+            if t:IsA("Tool") then
+                if t.Name:find("Knife") or t.Name:find("Murder") then return "Murderer" end
+                if t.Name:find("Gun") or t.Name:find("Revolver") or t.Name:find("Sheriff") then return "Sheriff" end
+            end
+        end
+    end
+    local r = scan(plr.Character)
+    if r then return r end
+    local bp = plr:FindFirstChild("Backpack")
+    if bp then return scan(bp) end
+    return "Innocent"
+end
+
+local function updateESP()
+    for _, plr in ipairs(Players:GetPlayers()) do
+        if plr ~= LP and plr.Character then
+            local role = detectRole(plr)
+            if role and CONFIG.ESP_Highlight then
+                if not highlights[plr] then
+                    local hl = Instance.new("Highlight")
+                    hl.Adornee = plr.Character
+                    hl.Parent = plr.Character
+                    highlights[plr] = hl
+                end
+                local hl = highlights[plr]
+                if role == "Murderer" then hl.FillColor = Color3.fromRGB(255, 0, 0)
+                elseif role == "Sheriff" then hl.FillColor = Color3.fromRGB(0, 170, 255)
+                else hl.FillColor = Color3.fromRGB(0, 255, 0) end
+                hl.OutlineColor = Color3.new(1,1,1)
+            else
+                if highlights[plr] then highlights[plr]:Destroy(); highlights[plr] = nil end
+            end
+        end
+    end
+end
+
 --==================== НОКЛИП ====================
 RunService.Stepped:Connect(function()
-    -- Включаем ноклип, если он включен в меню ИЛИ если выбран быстрый фарм
     if CONFIG.Noclip or CONFIG.Mode == "FastFly" then
         local char = getChar()
         if char then
@@ -35,7 +180,7 @@ RunService.Stepped:Connect(function()
     end
 end)
 
---==================== ПОИСК МОНЕТ ====================
+--==================== ФАРМ ====================
 local function getCoins()
     local list = {}
     for _, obj in ipairs(workspace:GetDescendants()) do
@@ -47,7 +192,6 @@ local function getCoins()
     return list
 end
 
---==================== ЛОГИКА ФАРМА ====================
 local function startFly(hrp, speed)
     local bv = hrp:FindFirstChild("ExsutFly")
     if not bv then
@@ -63,10 +207,7 @@ local function startFly(hrp, speed)
             local d = (c.Position - hrp.Position).Magnitude
             if d < dist then dist = d; best = c end
         end
-        if best then
-            local dir = (best.Position - hrp.Position).Unit
-            bv.Velocity = dir * speed
-        end
+        if best then bv.Velocity = (best.Position - hrp.Position).Unit * speed end
     else
         bv.Velocity = Vector3.new(0,0,0)
     end
@@ -90,122 +231,19 @@ task.spawn(function()
                 local d = (c.Position - hrp.Position).Magnitude
                 if d < dist then dist = d; best = c end
             end
-
             if best then
-                if CONFIG.Mode == "Fly" then
-                    startFly(hrp, CONFIG.FarmSpeed)
-                    task.wait(0.1)
+                if CONFIG.Mode == "Fly" then startFly(hrp, CONFIG.FarmSpeed); task.wait(0.1)
                 elseif CONFIG.Mode == "TP" then
                     stopFly()
-                    pcall(function()
-                        local tween = TweenService:Create(hrp, TweenInfo.new(0.15, Enum.EasingStyle.Linear), {CFrame = CFrame.new(best.Position + Vector3.new(0, 2, 0))})
-                        tween:Play()
-                    end)
+                    pcall(function() TweenService:Create(hrp, TweenInfo.new(0.15, Enum.EasingStyle.Linear), {CFrame = CFrame.new(best.Position + Vector3.new(0, 2, 0))}):Play() end)
                     task.wait(0.2)
-                elseif CONFIG.Mode == "FastFly" then
-                    -- Быстрый полет в 2 раза быстрее (скорость 150) + сквозь стены
-                    startFly(hrp, 150)
-                    task.wait(0.05)
-                end
-            else
-                task.wait(0.5)
-            end
-        else
-            stopFly()
-            task.wait(0.5)
-        end
+                elseif CONFIG.Mode == "FastFly" then startFly(hrp, 150); task.wait(0.05) end
+            else task.wait(0.5) end
+        else stopFly(); task.wait(0.5) end
     end
 end)
 
---==================== АНТИ-АФК ====================
-task.spawn(function()
-    while true do
-        task.wait(30)
-        if CONFIG.AntiAFK then
-            local hum = getHum()
-            if hum then
-                pcall(function()
-                    hum:Move(Vector3.new(math.random(-1,1), 0, math.random(-1,1)), Vector3.new(0,0,0))
-                    hum.Jump = true
-                end)
-            end
-        end
-    end
-end)
-
---==================== РЕСПАВН ====================
-task.spawn(function()
-    while true do
-        task.wait(1)
-        if CONFIG.AutoRespawn then
-            local ls = LP:FindFirstChild("leaderstats")
-            local cv = ls and ls:FindFirstChild("Coins")
-            if cv and cv.Value >= CONFIG.MaxCoins then
-                local hum = getHum()
-                if hum then
-                    hum.Health = 0
-                    task.wait(1)
-                end
-            end
-        end
-    end
-end)
-
---==================== ESP ====================
-local roleESP = {}
-local ROLE_COLORS = { Murderer = Color3.fromRGB(255,50,50), Sheriff = Color3.fromRGB(50,150,255) }
-local function detectRole(plr)
-    if not plr.Character then return nil end
-    local function scan(container)
-        for _, t in ipairs(container:GetChildren()) do
-            if t:IsA("Tool") then
-                if t.Name:find("Knife") or t.Name:find("Murder") then return "Murderer" end
-                if t.Name:find("Gun") or t.Name:find("Revolver") or t.Name:find("Sheriff") then return "Sheriff" end
-            end
-        end
-    end
-    local r = scan(plr.Character)
-    if r then return r end
-    local bp = plr:FindFirstChild("Backpack")
-    if bp then return scan(bp) end
-end
-
-local function updateESP()
-    for _, plr in ipairs(Players:GetPlayers()) do
-        if plr ~= LP and plr.Character then
-            local role = detectRole(plr)
-            local show = (role == "Murderer" and CONFIG.ESP_Murderer) or (role == "Sheriff" and CONFIG.ESP_Sheriff)
-            if role and show then
-                if not roleESP[plr] then
-                    local head = plr.Character:FindFirstChild("Head")
-                    if head then
-                        local b = Instance.new("BillboardGui")
-                        b.Size = UDim2.new(0,150,0,30)
-                        b.StudsOffset = Vector3.new(0,2.5,0)
-                        b.AlwaysOnTop = true
-                        b.Adornee = head
-                        b.Parent = head
-                        local tx = Instance.new("TextLabel")
-                        tx.Size = UDim2.new(1,0,1,0)
-                        tx.BackgroundTransparency = 1
-                        tx.Font = Enum.Font.GothamBlack
-                        tx.TextScaled = true
-                        tx.TextStrokeTransparency = 0
-                        tx.Text = role
-                        tx.TextColor3 = ROLE_COLORS[role]
-                        tx.Parent = b
-                        roleESP[plr] = {gui=b, label=tx}
-                    end
-                end
-            else
-                if roleESP[plr] then roleESP[plr].gui:Destroy(); roleESP[plr] = nil end
-            end
-        end
-    end
-end
-RunService.Heartbeat:Connect(updateESP)
-
---==================== НОВОГОДНЕЕ МЕНЮ ====================
+--==================== МЕНЮ ====================
 local gui = Instance.new("ScreenGui")
 gui.Name = "ExsutClubUI"
 gui.ResetOnSpawn = false
@@ -213,11 +251,10 @@ gui.IgnoreGuiInset = true
 gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 gui.Parent = LP:WaitForChild("PlayerGui")
 
--- Мини-кнопка
 local miniBtn = Instance.new("TextButton")
 miniBtn.Size = UDim2.new(0, 120, 0, 35)
 miniBtn.Position = UDim2.new(0.5, -60, 0, 10)
-miniBtn.BackgroundColor3 = Color3.fromRGB(180, 0, 0)
+miniBtn.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
 miniBtn.Text = "❄ ExsutClub"
 miniBtn.TextColor3 = Color3.fromRGB(255,255,255)
 miniBtn.Font = Enum.Font.GothamBold
@@ -231,11 +268,10 @@ local miniStroke = Instance.new("UIStroke", miniBtn)
 miniStroke.Color = Color3.fromRGB(50, 200, 255)
 miniStroke.Thickness = 2
 
--- Главное окно
 local main = Instance.new("Frame")
-main.Size = UDim2.new(0, 480, 0, 380)
-main.Position = UDim2.new(0.5, -240, 0.5, -190)
-main.BackgroundColor3 = Color3.fromRGB(15, 15, 20)
+main.Size = UDim2.new(0, 500, 0, 400)
+main.Position = UDim2.new(0.5, -250, 0.5, -200)
+main.BackgroundColor3 = Color3.fromRGB(10, 10, 15)
 main.BorderSizePixel = 0
 main.Active = true
 main.Draggable = true
@@ -246,29 +282,27 @@ local stroke = Instance.new("UIStroke", main)
 stroke.Color = Color3.fromRGB(50, 200, 255)
 stroke.Thickness = 2
 
--- ФОН (Зимняя картинка, одобренная Roblox)
+-- Фон
 local bgImage = Instance.new("ImageLabel")
 bgImage.Size = UDim2.new(1, 0, 1, 0)
 bgImage.BackgroundTransparency = 1
-bgImage.Image = "rbxassetid://137540618822053" -- Зимний лес
+bgImage.Image = "rbxassetid://137540618822053"
 bgImage.ImageTransparency = 0.1
 bgImage.ScaleType = Enum.ScaleType.Crop
 bgImage.Parent = main
 
--- Затемнение для читаемости
-local bgDark = Instance.new("Frame")
-bgDark.Size = UDim2.new(1, 0, 1, 0)
-bgDark.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
-bgDark.BackgroundTransparency = 0.6
-bgDark.BorderSizePixel = 0
-bgDark.Parent = main
-Instance.new("UICorner", bgDark).CornerRadius = UDim.new(0, 10)
+-- Сугробы и снежинки по углам
+local snowCorner = Instance.new("ImageLabel")
+snowCorner.Size = UDim2.new(0, 100, 0, 100)
+snowCorner.Position = UDim2.new(1, -100, 1, -100)
+snowCorner.BackgroundTransparency = 1
+snowCorner.Image = "rbxassetid://241614153"
+snowCorner.Parent = main
 
--- Верхняя панель
 local topBar = Instance.new("Frame")
 topBar.Size = UDim2.new(1, 0, 0, 45)
-topBar.BackgroundColor3 = Color3.fromRGB(25, 25, 30)
-topBar.BackgroundTransparency = 0.5
+topBar.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
+topBar.BackgroundTransparency = 0.3
 topBar.BorderSizePixel = 0
 topBar.Parent = main
 Instance.new("UICorner", topBar).CornerRadius = UDim.new(0, 10)
@@ -276,7 +310,7 @@ Instance.new("UICorner", topBar).CornerRadius = UDim.new(0, 10)
 local title = Instance.new("TextLabel")
 title.Size = UDim2.new(1, -80, 1, 0)
 title.BackgroundTransparency = 1
-title.Text = "❄ EXSUT CLUB | Winter Edition ❄"
+title.Text = "❄ EXSUT CLUB | MEGA"
 title.TextColor3 = Color3.fromRGB(255,255,255)
 title.Font = Enum.Font.GothamBlack
 title.TextSize = 16
@@ -287,7 +321,7 @@ title.Parent = topBar
 local closeBtn = Instance.new("TextButton")
 closeBtn.Size = UDim2.new(0, 30, 0, 30)
 closeBtn.Position = UDim2.new(1, -40, 0, 7)
-closeBtn.BackgroundColor3 = Color3.fromRGB(60, 0, 0)
+closeBtn.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
 closeBtn.BackgroundTransparency = 0.4
 closeBtn.Text = "X"
 closeBtn.TextColor3 = Color3.fromRGB(255,255,255)
@@ -295,21 +329,13 @@ closeBtn.Font = Enum.Font.GothamBold
 closeBtn.Parent = topBar
 Instance.new("UICorner", closeBtn).CornerRadius = UDim.new(0, 6)
 
-closeBtn.MouseButton1Click:Connect(function()
-    main.Visible = false
-    miniBtn.Visible = true
-end)
+closeBtn.MouseButton1Click:Connect(function() main.Visible = false; miniBtn.Visible = true end)
+miniBtn.MouseButton1Click:Connect(function() miniBtn.Visible = false; main.Visible = true end)
 
-miniBtn.MouseButton1Click:Connect(function()
-    miniBtn.Visible = false
-    main.Visible = true
-end)
-
--- Левое меню
 local sideBar = Instance.new("Frame")
 sideBar.Size = UDim2.new(0, 130, 1, -55)
 sideBar.Position = UDim2.new(0, 10, 0, 50)
-sideBar.BackgroundColor3 = Color3.fromRGB(25, 25, 30)
+sideBar.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
 sideBar.BackgroundTransparency = 0.5
 sideBar.BorderSizePixel = 0
 sideBar.Parent = main
@@ -320,21 +346,18 @@ sideList.Padding = UDim.new(0, 8)
 sideList.HorizontalAlignment = Enum.HorizontalAlignment.Center
 sideList.SortOrder = Enum.SortOrder.LayoutOrder
 
--- Контент
 local content = Instance.new("Frame")
 content.Size = UDim2.new(1, -150, 1, -60)
 content.Position = UDim2.new(0, 145, 0, 50)
 content.BackgroundTransparency = 1
 content.Parent = main
 
--- Элементы UI
 local function createToggle(parent, text, defaultState, callback)
     local frame = Instance.new("Frame")
     frame.Size = UDim2.new(1, 0, 0, 35)
     frame.BackgroundTransparency = 1
     frame.Parent = parent
-
-    local lbl = Instance.new("TextLabel")
+    local lbl = Instance.new("TextLabel", frame)
     lbl.Size = UDim2.new(0, 200, 1, 0)
     lbl.BackgroundTransparency = 1
     lbl.Text = text
@@ -342,140 +365,137 @@ local function createToggle(parent, text, defaultState, callback)
     lbl.Font = Enum.Font.Gotham
     lbl.TextSize = 14
     lbl.TextXAlignment = Enum.TextXAlignment.Left
-    lbl.Parent = frame
-
-    local btn = Instance.new("TextButton")
+    local btn = Instance.new("TextButton", frame)
     btn.Size = UDim2.new(0, 60, 0, 24)
     btn.Position = UDim2.new(1, -60, 0, 5)
-    btn.BackgroundColor3 = defaultState and Color3.fromRGB(200, 20, 20) or Color3.fromRGB(60, 60, 60)
+    btn.BackgroundColor3 = defaultState and Color3.fromRGB(0, 0, 0) or Color3.fromRGB(40, 40, 40)
     btn.BackgroundTransparency = 0.4
     btn.Text = defaultState and "ВКЛ" or "ВЫКЛ"
     btn.TextColor3 = Color3.new(1,1,1)
     btn.Font = Enum.Font.GothamBold
     btn.TextSize = 12
-    btn.Parent = frame
     Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 4)
-
+    local bStroke = Instance.new("UIStroke", btn)
+    bStroke.Color = Color3.fromRGB(50, 200, 255)
+    bStroke.Thickness = 1
     btn.MouseButton1Click:Connect(function()
         defaultState = not defaultState
-        TweenService:Create(btn, TweenInfo.new(0.2), {BackgroundColor3 = defaultState and Color3.fromRGB(200, 20, 20) or Color3.fromRGB(60, 60, 60)}):Play()
+        TweenService:Create(btn, TweenInfo.new(0.2), {BackgroundColor3 = defaultState and Color3.fromRGB(0, 0, 0) or Color3.fromRGB(40, 40, 40)}):Play()
         btn.Text = defaultState and "ВКЛ" or "ВЫКЛ"
         callback(defaultState)
     end)
 end
 
-local function createSlider(parent, text, min, max, default, callback)
-    local frame = Instance.new("Frame")
-    frame.Size = UDim2.new(1, 0, 0, 50)
-    frame.BackgroundTransparency = 1
-    frame.Parent = parent
+-- ВКЛАДКА: ФАРМ
+local tabFarm = Instance.new("Frame", content)
+tabFarm.Size = UDim2.new(1, 0, 1, 0)
+tabFarm.BackgroundTransparency = 1
+Instance.new("UIListLayout", tabFarm).Padding = UDim.new(0, 8)
 
-    local lbl = Instance.new("TextLabel")
-    lbl.Size = UDim2.new(1, 0, 0, 20)
-    lbl.BackgroundTransparency = 1
-    lbl.Text = text..": "..default
-    lbl.TextColor3 = Color3.fromRGB(220, 220, 220)
-    lbl.Font = Enum.Font.Gotham
-    lbl.TextSize = 13
-    lbl.TextXAlignment = Enum.TextXAlignment.Left
-    lbl.Parent = frame
+createToggle(tabFarm, "Автофарм (Fly)", false, function(state) CONFIG.Mode = state and "Fly" or "None" end)
+createToggle(tabFarm, "Автофарм (TP)", false, function(state) CONFIG.Mode = state and "TP" or "None" end)
+createToggle(tabFarm, "Быстрый полёт", false, function(state) CONFIG.Mode = state and "FastFly" or "None" end)
 
-    local bar = Instance.new("Frame")
-    bar.Size = UDim2.new(1, 0, 0, 6)
-    bar.Position = UDim2.new(0, 0, 0, 25)
-    bar.BackgroundColor3 = Color3.fromRGB(60, 60, 60)
-    bar.BackgroundTransparency = 0.4
-    bar.BorderSizePixel = 0
-    bar.Parent = frame
-    Instance.new("UICorner", bar).CornerRadius = UDim.new(1, 0)
+-- ВКЛАДКА: ВИЗУАЛ (ОРУЖИЕ И СКИНЫ)
+local tabVisual = Instance.new("Frame", content)
+tabVisual.Size = UDim2.new(1, 0, 1, 0)
+tabVisual.BackgroundTransparency = 1
+tabVisual.Visible = false
+Instance.new("UIListLayout", tabVisual).Padding = UDim.new(0, 8)
 
-    local fill = Instance.new("Frame")
-    fill.Size = UDim2.new((default - min)/(max - min), 0, 1, 0)
-    fill.BackgroundColor3 = Color3.fromRGB(50, 200, 255)
-    fill.BorderSizePixel = 0
-    fill.Parent = bar
-    Instance.new("UICorner", fill).CornerRadius = UDim.new(1, 0)
+createToggle(tabVisual, "ESP Подсветка", true, function(state) CONFIG.ESP_Highlight = state end)
+createToggle(tabVisual, "Фейк Headless", false, function(state) CONFIG.FakeHeadless = state; toggleFakeHeadless(state) end)
+createToggle(tabVisual, "Фейк Korblox", false, function(state) CONFIG.FakeKorblox = state; toggleFakeKorblox(state) end)
 
-    local knob = Instance.new("Frame")
-    knob.Size = UDim2.new(0, 14, 0, 14)
-    knob.Position = UDim2.new((default - min)/(max - min), -7, 0.5, -7)
-    knob.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
-    knob.BorderSizePixel = 0
-    knob.Parent = bar
-    Instance.new("UICorner", knob).CornerRadius = UDim.new(1, 0)
+-- Кнопка оружия
+local wpnBtn = Instance.new("TextButton", tabVisual)
+wpnBtn.Size = UDim2.new(1, 0, 0, 35)
+wpnBtn.BackgroundColor3 = Color3.fromRGB(0,0,0)
+wpnBtn.BackgroundTransparency = 0.4
+wpnBtn.Text = "Меню Оружия (Визуал)"
+wpnBtn.TextColor3 = Color3.new(1,1,1)
+wpnBtn.Font = Enum.Font.GothamBold
+Instance.new("UICorner", wpnBtn).CornerRadius = UDim.new(0,4)
+local wpnStroke = Instance.new("UIStroke", wpnBtn)
+wpnStroke.Color = Color3.fromRGB(50, 200, 255)
 
-    local dragging = false
-    bar.InputBegan:Connect(function(input) if input.UserInputType == Enum.UserInputType.MouseButton1 then dragging = true end end)
-    UIS.InputEnded:Connect(function(input) if input.UserInputType == Enum.UserInputType.MouseButton1 then dragging = false end end)
-    UIS.InputChanged:Connect(function(input)
-        if dragging and input.UserInputType == Enum.UserInputType.MouseMovement then
-            local mouseX = UIS:GetMouseLocation().X
-            local barAbsX = bar.AbsolutePosition.X
-            local barAbsW = bar.AbsoluteSize.X
-            local pct = math.clamp((mouseX - barAbsX) / barAbsW, 0, 1)
-            fill.Size = UDim2.new(pct, 0, 1, 0)
-            knob.Position = UDim2.new(pct, -7, 0.5, -7)
-            local val = math.floor(min + (max - min) * pct)
-            lbl.Text = text..": "..val
-            callback(val)
+-- Окно оружия
+local wpnFrame = Instance.new("Frame", gui)
+wpnFrame.Size = UDim2.new(0, 300, 0, 250)
+wpnFrame.Position = UDim2.new(0.5, -150, 0.5, -125)
+wpnFrame.BackgroundColor3 = Color3.fromRGB(10,10,15)
+wpnFrame.Visible = false
+Instance.new("UICorner", wpnFrame).CornerRadius = UDim.new(0, 10)
+local wStroke = Instance.new("UIStroke", wpnFrame)
+wStroke.Color = Color3.fromRGB(50, 200, 255)
+wStroke.Thickness = 2
+
+local wpnTitle = Instance.new("TextLabel", wpnFrame)
+wpnTitle.Size = UDim2.new(1, 0, 0, 30)
+wpnTitle.BackgroundTransparency = 1
+wpnTitle.Text = "Визуальное Оружие"
+wpnTitle.TextColor3 = Color3.new(1,1,1)
+wpnTitle.Font = Enum.Font.GothamBold
+wpnTitle.TextSize = 16
+
+local wpnScroll = Instance.new("ScrollingFrame", wpnFrame)
+wpnScroll.Size = UDim2.new(1, -20, 1, -40)
+wpnScroll.Position = UDim2.new(0, 10, 0, 35)
+wpnScroll.BackgroundTransparency = 1
+wpnScroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
+Instance.new("UIListLayout", wpnScroll).Padding = UDim.new(0, 5)
+
+wpnBtn.MouseButton1Click:Connect(function() wpnFrame.Visible = not wpnFrame.Visible end)
+
+local weapons = {"Knife", "Gun", "Revolver", "Bow", "Axe", "Bat"}
+for _, wpn in ipairs(weapons) do
+    local b = Instance.new("TextButton", wpnScroll)
+    b.Size = UDim2.new(1, 0, 0, 30)
+    b.BackgroundColor3 = Color3.fromRGB(30,30,30)
+    b.Text = wpn
+    b.TextColor3 = Color3.new(1,1,1)
+    Instance.new("UICorner", b).CornerRadius = UDim.new(0,4)
+    b.MouseButton1Click:Connect(function()
+        -- Логика визуального оружия (создание Tool)
+        local char = getChar()
+        if char then
+            for _, t in ipairs(char:GetChildren()) do
+                if t:IsA("Tool") then t:Destroy() end
+            end
+            local newTool = Instance.new("Tool")
+            newTool.Name = wpn
+            newTool.RequiresHandle = false
+            newTool.Parent = char
         end
     end)
 end
 
--- ВКЛАДКА: АВТОФАРМ
-local tabFarm = Instance.new("Frame")
-tabFarm.Size = UDim2.new(1, 0, 1, 0)
-tabFarm.BackgroundTransparency = 1
-tabFarm.Parent = content
-local farmLayout = Instance.new("UIListLayout", tabFarm)
-farmLayout.Padding = UDim.new(0, 8)
-farmLayout.SortOrder = Enum.SortOrder.LayoutOrder
-
-createToggle(tabFarm, "Автофарм Полёт (Fly)", false, function(state) CONFIG.Mode = state and "Fly" or "None" end)
-createToggle(tabFarm, "Автофарм Телепорт (TP)", false, function(state) CONFIG.Mode = state and "TP" or "None" end)
-createToggle(tabFarm, "Быстрый полёт (Fast Fly)", false, function(state) CONFIG.Mode = state and "FastFly" or "None" end)
-createSlider(tabFarm, "Скорость", 10, 100, 50, function(val) CONFIG.FarmSpeed = val end)
-createToggle(tabFarm, "Авто-респавн (50 монет)", true, function(state) CONFIG.AutoRespawn = state end)
-
--- ВКЛАДКА: ВИЗУАЛ
-local tabESP = Instance.new("Frame")
-tabESP.Size = UDim2.new(1, 0, 1, 0)
-tabESP.BackgroundTransparency = 1
-tabESP.Visible = false
-tabESP.Parent = content
-local espLayout = Instance.new("UIListLayout", tabESP)
-espLayout.Padding = UDim.new(0, 8)
-espLayout.SortOrder = Enum.SortOrder.LayoutOrder
-
-createToggle(tabESP, "ESP Убийцы", true, function(state) CONFIG.ESP_Murderer = state end)
-createToggle(tabESP, "ESP Шерифа", true, function(state) CONFIG.ESP_Sheriff = state end)
-createToggle(tabESP, "Ноклип", false, function(state) CONFIG.Noclip = state end)
-
--- ВКЛАДКА: МИСК
-local tabMisc = Instance.new("Frame")
+-- ВКЛАДКА: АТМОСФЕРА И ГРАФИКА
+local tabMisc = Instance.new("Frame", content)
 tabMisc.Size = UDim2.new(1, 0, 1, 0)
 tabMisc.BackgroundTransparency = 1
 tabMisc.Visible = false
-tabMisc.Parent = content
-local miscLayout = Instance.new("UIListLayout", tabMisc)
-miscLayout.Padding = UDim.new(0, 8)
-miscLayout.SortOrder = Enum.SortOrder.LayoutOrder
+Instance.new("UIListLayout", tabMisc).Padding = UDim.new(0, 8)
 
-createToggle(tabMisc, "Анти-АФК (Anti-AFK)", true, function(state) CONFIG.AntiAFK = state end)
+createToggle(tabMisc, "Снег", false, function(state) CONFIG.Snow = state; toggleSnow(state) end)
+createToggle(tabMisc, "Ночь и Сатурн", false, function(state) CONFIG.NightSaturn = state; toggleNightSaturn(state) end)
+createToggle(tabMisc, "Low GFX (ФПС+)", false, function(state) CONFIG.LowGfx = state; toggleLowGfx(state) end)
+createToggle(tabMisc, "Big GFX (Sexy)", false, function(state) CONFIG.BigGfx = state; toggleBigGfx(state) end)
+createToggle(tabMisc, "Анти-АФК", true, function(state) CONFIG.AntiAFK = state end)
 
--- Кнопки навигации
+-- Навигация
 local function addSideBtn(text, frameToOpen)
-    local b = Instance.new("TextButton")
+    local b = Instance.new("TextButton", sideBar)
     b.Size = UDim2.new(0, 110, 0, 30)
-    b.BackgroundColor3 = Color3.fromRGB(35, 35, 40)
+    b.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
     b.BackgroundTransparency = 0.4
     b.Text = text
     b.TextColor3 = Color3.new(1,1,1)
     b.Font = Enum.Font.GothamBold
     b.TextSize = 13
-    b.Parent = sideBar
     Instance.new("UICorner", b).CornerRadius = UDim.new(0, 4)
-    
+    local s = Instance.new("UIStroke", b)
+    s.Color = Color3.fromRGB(50, 200, 255)
     b.MouseButton1Click:Connect(function()
         for _, child in ipairs(content:GetChildren()) do
             if child:IsA("Frame") then child.Visible = false end
@@ -485,7 +505,9 @@ local function addSideBtn(text, frameToOpen)
 end
 
 addSideBtn("Автофарм", tabFarm)
-addSideBtn("Визуал", tabESP)
-addSideBtn("Миск", tabMisc)
+addSideBtn("Визуал", tabVisual)
+addSideBtn("Атмосфера", tabMisc)
 
-print("ExsutClub v9 Winter Edition загружен!")
+RunService.Heartbeat:Connect(function() if CONFIG.ESP_Highlight then updateESP() end end)
+
+print("ExsutClub v11 MEGA загружен!")
