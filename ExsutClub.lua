@@ -1,5 +1,5 @@
 --============================================================
--- ExsutClub V35 | MEGA HUB (Fix Lobby + Avatar + New Features)
+-- ExsutClub V36 | MEGA HUB (Кнопки + Аватарка)
 --============================================================
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
@@ -236,13 +236,12 @@ RunService.RenderStepped:Connect(function()
     manualVel.Velocity = dir.Magnitude > 0 and dir.Unit * 50 or Vector3.new(0,0,0)
 end)
 
--- 11. АВТОФАРМ (С проверкой лобби)
+-- 11. АВТОФАРМ
 task.spawn(function()
     while true do
         if CONFIG.AutoFarm then
             local coins = getCoins()
             if #coins == 0 then
-                -- Если монет нет, ждем (лобби)
                 task.wait(1)
                 continue
             end
@@ -312,7 +311,7 @@ task.spawn(function()
     end
 end)
 
--- 12. АВТО-СМЕРТЬ (90 СЕКУНД)
+-- 12. АВТО-СМЕРТЬ
 task.spawn(function()
     while true do
         task.wait(1)
@@ -404,7 +403,7 @@ Instance.new("UICorner", topBar).CornerRadius = UDim.new(0, 10)
 local title = Instance.new("TextLabel")
 title.Size = UDim2.new(1, -80, 1, 0)
 title.BackgroundTransparency = 1
-title.Text = "❄ EXSUT CLUB | V35"
+title.Text = "❄ EXSUT CLUB | V36"
 title.TextColor3 = Color3.fromRGB(0, 170, 255)
 title.Font = Enum.Font.GothamBlack
 title.TextSize = 18
@@ -522,23 +521,23 @@ hopBtn.MouseButton1Click:Connect(function()
     pcall(function() TeleportService:Teleport(game.PlaceId, LP) end)
 end)
 
--- Аватарка и Telegram внизу
-local tgFrame = Instance.new("Frame", main)
-tgFrame.Size = UDim2.new(1, 0, 0, 45)
-tgFrame.Position = UDim2.new(0, 0, 1, -45)
-tgFrame.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
-tgFrame.BackgroundTransparency = 0.5
-tgFrame.Parent = main
+-- Нижняя панель с аватаркой и Telegram
+local bottomFrame = Instance.new("Frame", main)
+bottomFrame.Size = UDim2.new(1, 0, 0, 50)
+bottomFrame.Position = UDim2.new(0, 0, 1, -50)
+bottomFrame.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
+bottomFrame.BackgroundTransparency = 0.5
+bottomFrame.Parent = main
 
-local tgImage = Instance.new("ImageLabel", tgFrame)
-tgImage.Size = UDim2.new(0, 35, 0, 35)
-tgImage.Position = UDim2.new(0, 10, 0, 5)
-tgImage.BackgroundTransparency = 1
-tgImage.Image = "rbxassetid://137540618822053" -- ID твоей аватарки
-tgImage.Parent = tgFrame
-Instance.new("UICorner", tgImage).CornerRadius = UDim.new(1, 0)
+local avatar = Instance.new("ImageLabel", bottomFrame)
+avatar.Size = UDim2.new(0, 36, 0, 36)
+avatar.Position = UDim2.new(0, 10, 0.5, -18)
+avatar.BackgroundTransparency = 1
+avatar.Image = "rbxassetid://137540618822053"
+avatar.Parent = bottomFrame
+Instance.new("UICorner", avatar).CornerRadius = UDim.new(1, 0)
 
-local tgText = Instance.new("TextLabel", tgFrame)
+local tgText = Instance.new("TextLabel", bottomFrame)
 tgText.Size = UDim2.new(1, -60, 1, 0)
 tgText.Position = UDim2.new(0, 55, 0, 0)
 tgText.BackgroundTransparency = 1
@@ -547,8 +546,7 @@ tgText.TextColor3 = Color3.fromRGB(0, 170, 255)
 tgText.Font = Enum.Font.GothamBold
 tgText.TextSize = 14
 tgText.TextXAlignment = Enum.TextXAlignment.Left
-tgText.Parent = tgFrame
-
+tgText.Parent = bottomFrame
 tgText.MouseButton1Click:Connect(function() 
     pcall(function() setclipboard("@ExsutClub") end) 
 end)
@@ -575,4 +573,4 @@ addSideBtn("💰 Автофарм", tabFarm)
 addSideBtn("👁️ Визуал", tabVisual)
 addSideBtn("⚙️ Миск", tabMisc)
 
-print("ExsutClub V35 загружен! Фикс лобби, Аватарка, Новые функции.")
+print("ExsutClub V36 загружен! Кнопки и Аватарка исправлены.")
