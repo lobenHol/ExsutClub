@@ -1,5 +1,5 @@
 --============================================================
--- ExsutClub V33 | MEGA HUB (Auto-Reconnect + Anti-Murderer)
+-- ExsutClub V34 | MEGA HUB (Таймер 90 сек)
 --============================================================
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
@@ -17,11 +17,11 @@ local CONFIG = {
     Fly = false,
     SpeedHack = false,
     AutoReset = true,
-    ResetTime = 75, -- 1 минута 15 секунд
+    ResetTime = 90, -- 90 секунд
     AntiAFK = true,
     RoleNotifier = true,
-    AutoReconnect = true, -- Авто-перезаход при вылете
-    AntiMurderer = true, -- Убегать от убийцы
+    AutoReconnect = true,
+    AntiMurderer = true,
 }
 
 local collected = {}
@@ -205,7 +205,6 @@ task.spawn(function()
                         end
                     end
                     if murdererHrp and (murdererHrp.Position - hrp.Position).Magnitude < 30 then
-                        -- Убийца близко, улетаем в противоположную сторону
                         local dirAway = (hrp.Position - murdererHrp.Position).Unit
                         if not flyVel then
                             flyVel = Instance.new("BodyVelocity")
@@ -261,7 +260,7 @@ task.spawn(function()
     end
 end)
 
--- 9. АВТО-СМЕРТЬ (75 СЕКУНД)
+-- 9. АВТО-СМЕРТЬ (90 СЕКУНД)
 task.spawn(function()
     while true do
         task.wait(1)
@@ -353,7 +352,7 @@ Instance.new("UICorner", topBar).CornerRadius = UDim.new(0, 10)
 local title = Instance.new("TextLabel")
 title.Size = UDim2.new(1, -80, 1, 0)
 title.BackgroundTransparency = 1
-title.Text = "❄ EXSUT CLUB | V33"
+title.Text = "❄ EXSUT CLUB | V34"
 title.TextColor3 = Color3.fromRGB(0, 170, 255)
 title.Font = Enum.Font.GothamBlack
 title.TextSize = 18
@@ -442,7 +441,7 @@ createToggle(tabFarm, "💰 Монеты Auto Farm", false, function(s)
     CONFIG.AutoFarm = s 
     if s then farmStartTime = tick() else farmStartTime = nil end
 end)
-createToggle(tabFarm, "🔄 Авто-Смерть (75 сек)", true, function(s) CONFIG.AutoReset = s end)
+createToggle(tabFarm, "🔄 Авто-Смерть (90 сек)", true, function(s) CONFIG.AutoReset = s end)
 createToggle(tabFarm, "🛡️ Анти-АФК", true, function(s) CONFIG.AntiAFK = s end)
 
 createToggle(tabVisual, "👁️ Роль ESP", true, function(s) CONFIG.ESP_Roles = s end)
@@ -455,7 +454,6 @@ createToggle(tabMisc, "🔔 Уведомитель роли", true, function(s) 
 createToggle(tabMisc, "🛡️ Анти-Мардер (Убегать)", true, function(s) CONFIG.AntiMurderer = s end)
 createToggle(tabMisc, "🔄 Авто-Реконнект", true, function(s) CONFIG.AutoReconnect = s end)
 
--- Server Hop
 local hopBtn = Instance.new("TextButton", tabMisc)
 hopBtn.Size = UDim2.new(1, 0, 0, 35)
 hopBtn.BackgroundColor3 = Color3.fromRGB(0, 170, 255)
@@ -469,7 +467,6 @@ hopBtn.MouseButton1Click:Connect(function()
     pcall(function() TeleportService:Teleport(game.PlaceId, LP) end)
 end)
 
--- Telegram внизу
 local tgFooter = Instance.new("TextButton", main)
 tgFooter.Size = UDim2.new(1, 0, 0, 25)
 tgFooter.Position = UDim2.new(0, 0, 1, -25)
@@ -506,4 +503,4 @@ addSideBtn("💰 Автофарм", tabFarm)
 addSideBtn("👁️ Визуал", tabVisual)
 addSideBtn("⚙️ Миск", tabMisc)
 
-print("ExsutClub V33 загружен! Анти-Мардер + Авто-Реконнект.")
+print("ExsutClub V34 загружен! Таймер 90 секунд.")
