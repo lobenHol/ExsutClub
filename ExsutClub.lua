@@ -1,5 +1,5 @@
 --============================================================
--- ExsutClub V26 | MEGA HUB (Центральная кнопка)
+-- ExsutClub V27 | MEGA HUB (Фикс кнопки + Смерти)
 --============================================================
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
@@ -12,7 +12,6 @@ local CONFIG = {
     Noclip = true,
     ESP_Roles = true,
     SilentAim = false,
-    KillAll = false,
     GodMode = false,
     Fly = false,
     SpeedHack = false,
@@ -136,14 +135,7 @@ RunService.RenderStepped:Connect(function()
     if target then workspace.CurrentCamera.CFrame = CFrame.new(workspace.CurrentCamera.CFrame.Position, target.Position) end
 end)
 
--- 6. Режим Бога
-RunService.Heartbeat:Connect(function()
-    if not CONFIG.GodMode then return end
-    local hum = LP.Character and LP.Character:FindFirstChildOfClass("Humanoid")
-    if hum then hum.Health = hum.MaxHealth end
-end)
-
--- 7. Ноклип + Fly + Speed
+-- 6. Ноклип + Fly + Speed
 RunService.Stepped:Connect(function()
     if not LP.Character then return end
     if CONFIG.Noclip or CONFIG.AutoFarm or CONFIG.Fly then
@@ -181,7 +173,7 @@ RunService.RenderStepped:Connect(function()
     manualVel.Velocity = dir.Magnitude > 0 and dir.Unit * 50 or Vector3.new(0,0,0)
 end)
 
--- 8. АВТОФАРМ
+-- 7. АВТОФАРМ
 local flyVel
 local currentTarget = nil
 
@@ -235,26 +227,49 @@ task.spawn(function()
     end
 end)
 
--- 9. АВТО-СМЕРТЬ
+-- 8. АВТО-СМЕРТЬ (Проверка по лидерборду и FullBagIcon)
 task.spawn(function()
     while true do
         task.wait(2)
         if CONFIG.AutoReset and CONFIG.AutoFarm then
+            local shouldDie = false
+            -- Проверка 1: Лидерборд
             local leaderstats = LP:FindFirstChild("leaderstats")
             if leaderstats then
                 local coins = leaderstats:FindFirstChild("Coins") or leaderstats:FindFirstChild("Монеты")
-                if coins and coins:IsA("IntValue") and coins.Value >= 40 then
-                    local hum = LP.Character and LP.Character:FindFirstChildOfClass("Humanoid")
-                    if hum then hum.Health = 0 end
-                    task.wait(5)
-                    collected = {}
+                if coins and coins:IsA("IntValue") and coins.Value >= 40 then shouldDie = true end
+            end
+            -- Проверка 2: FullBagIcon
+            local gui = LP:FindFirstChild("PlayerGui") and LP.PlayerGui:FindFirstChild("MainGUI")
+            if gui then
+                local gameUi = gui:FindFirstChild("Game")
+                if gameUi then
+                    local coinBags = gameUi:FindFirstChild("CoinBags")
+                    if coinBags then
+                        local container = coinBags:FindFirstChild("Container")
+                        if container then
+                            local snowToken = container:FindFirstChild("SnowToken")
+                            if snowToken then
+                                local fullIcon = snowToken:FindFirstChild("FullBagIcon")
+                                if fullIcon and fullIcon.Visible then shouldDie = true end
+                            end
+                        end
+                    end
                 end
+            end
+
+            if shouldDie then
+                print("Собрано 40 монет! Респавн...")
+                local hum = LP.Character and LP.Character:FindFirstChildOfClass("Humanoid")
+                if hum then hum.Health = 0 end
+                task.wait(5)
+                collected = {}
             end
         end
     end
 end)
 
--- 10. Анти-АФК
+-- 9. Анти-АФК
 task.spawn(function()
     while true do
         task.wait(60)
@@ -265,22 +280,14 @@ task.spawn(function()
     end
 end)
 
--- 11. Авто-Реконнект
-LP.OnTeleport:Connect(function()
-    if CONFIG.AutoFarm then
-        task.wait(5)
-        game:GetService("TeleportService"):Teleport(game.PlaceId, LP)
-    end
-end)
-
--- 12. UI
+-- 10. UI (С кнопкой открытия)
 local gui = Instance.new("ScreenGui")
 gui.Name = "ExsutClubUI"
 gui.ResetOnSpawn = false
 gui.IgnoreGuiInset = true
 gui.Parent = LP:WaitForChild("PlayerGui")
 
--- Кнопка открытия (по центру сверху)
+-- Кнопка ОТКРЫТЬ МЕНЮ (по центру сверху)
 local openBtn = Instance.new("TextButton")
 openBtn.Size = UDim2.new(0, 200, 0, 40)
 openBtn.Position = UDim2.new(0.5, -100, 0, 20)
@@ -296,7 +303,7 @@ local sStroke = Instance.new("UIStroke", openBtn)
 sStroke.Color = Color3.fromRGB(0, 170, 255)
 sStroke.Thickness = 2
 
--- Главное меню (по центру)
+-- Главное меню
 local main = Instance.new("Frame")
 main.Size = UDim2.new(0, 520, 0, 420)
 main.Position = UDim2.new(0.5, -260, 0.5, -210)
@@ -329,7 +336,7 @@ Instance.new("UICorner", topBar).CornerRadius = UDim.new(0, 10)
 local title = Instance.new("TextLabel")
 title.Size = UDim2.new(1, -80, 1, 0)
 title.BackgroundTransparency = 1
-title.Text = "❄ EXSUT CLUB | V26"
+title.Text = "❄ EXSUT CLUB | V27"
 title.TextColor3 = Color3.fromRGB(0, 170, 255)
 title.Font = Enum.Font.GothamBlack
 title.TextSize = 18
@@ -456,4 +463,4 @@ addSideBtn("💰 Автофарм", tabFarm)
 addSideBtn("👁️ Визуал", tabVisual)
 addSideBtn("⚙️ Миск", tabMisc)
 
-print("ExsutClub V26 загружен! Кнопка открытия по центру.")
+print("ExsutClub V27 загружен! Проверка FullBagIcon + Leaderboard.")
