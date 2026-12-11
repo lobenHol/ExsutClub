@@ -1,5 +1,5 @@
 --============================================================
--- ExsutClub v15 (Fixed Telegram + Splash Timer + Mini Btn)
+-- ExsutClub v16 (Fixed Splash Timer + Telegram + Mini Btn)
 --============================================================
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
@@ -302,7 +302,7 @@ task.spawn(function()
     end
 end)
 
---==================== ЗАГРУЗОЧНЫЙ ЭКРАН ====================
+--==================== UI (СПЛЕШ И МЕНЮ) ====================
 local gui = Instance.new("ScreenGui")
 gui.Name = "ExsutClubUI"
 gui.ResetOnSpawn = false
@@ -310,6 +310,7 @@ gui.IgnoreGuiInset = true
 gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 gui.Parent = LP:WaitForChild("PlayerGui")
 
+-- 1. ЗАСТАВКА
 local splash = Instance.new("Frame", gui)
 splash.Size = UDim2.new(1, 0, 1, 0)
 splash.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
@@ -318,7 +319,7 @@ splash.ZIndex = 10
 
 local splashTitle = Instance.new("TextLabel", splash)
 splashTitle.Size = UDim2.new(1, 0, 0, 100)
-splashTitle.Position = UDim2.new(0, 0, 0.4, 0)
+splashTitle.Position = UDim2.new(0, 0, 0.35, 0)
 splashTitle.BackgroundTransparency = 1
 splashTitle.Text = "ExsutClub"
 splashTitle.TextColor3 = Color3.fromRGB(0, 170, 255)
@@ -328,7 +329,7 @@ splashTitle.ZIndex = 11
 
 local tgBtn = Instance.new("TextButton", splash)
 tgBtn.Size = UDim2.new(0, 250, 0, 50)
-tgBtn.Position = UDim2.new(0.5, -125, 0.6, 0)
+tgBtn.Position = UDim2.new(0.5, -125, 0.55, 0)
 tgBtn.BackgroundColor3 = Color3.fromRGB(0, 170, 255)
 tgBtn.Text = "Подписаться на Telegram"
 tgBtn.TextColor3 = Color3.new(1,1,1)
@@ -337,34 +338,23 @@ tgBtn.TextSize = 16
 tgBtn.ZIndex = 11
 Instance.new("UICorner", tgBtn).CornerRadius = UDim.new(0, 8)
 
-local tgLink = Instance.new("TextButton", splash)
-tgLink.Size = UDim2.new(0, 200, 0, 30)
-tgLink.Position = UDim2.new(0.5, -100, 0.7, 0)
-tgLink.BackgroundTransparency = 1
-tgLink.Text = "https://t.me/ExsutClub"
-tgLink.TextColor3 = Color3.fromRGB(150, 150, 150)
-tgLink.Font = Enum.Font.Gotham
-tgLink.TextSize = 14
-tgLink.ZIndex = 11
-
--- Обработка нажатия на кнопку Telegram
-tgBtn.MouseButton1Click:Connect(function()
-    pcall(function() setclipboard("https://t.me/ExsutClub") end)
-    
-    -- Плавное исчезновение через 3 секунды
-    task.spawn(function()
-        task.wait(3)
-        TweenService:Create(splash, TweenInfo.new(0.5), {BackgroundTransparency = 1}):Play()
-        TweenService:Create(tgBtn, TweenInfo.new(0.5), {BackgroundTransparency = 1, TextTransparency = 1}):Play()
-        TweenService:Create(splashTitle, TweenInfo.new(0.5), {TextTransparency = 1}):Play()
-        TweenService:Create(tgLink, TweenInfo.new(0.5), {TextTransparency = 1}):Play()
-        task.wait(0.5)
+-- Закрытие заставки (автоматически через 3 секунды)
+task.spawn(function()
+    task.wait(3)
+    if splash and splash.Parent then
         splash.Visible = false
-        main.Visible = true -- Включаем основное меню
-    end)
+        main.Visible = true
+    end
 end)
 
---==================== ОСНОВНОЕ МЕНЮ ====================
+-- Кнопка Telegram закрывает заставку сразу
+tgBtn.MouseButton1Click:Connect(function()
+    pcall(function() setclipboard("https://t.me/ExsutClub") end)
+    splash.Visible = false
+    main.Visible = true
+end)
+
+-- 2. ОСНОВНОЕ МЕНЮ
 local main = Instance.new("Frame")
 main.Size = UDim2.new(0, 500, 0, 400)
 main.Position = UDim2.new(0.5, -250, 0.5, -200)
@@ -373,14 +363,13 @@ main.BorderSizePixel = 0
 main.Active = true
 main.Draggable = true
 main.ClipsDescendants = true
-main.Visible = false -- Скрыто до нажатия кнопки в сплеше
+main.Visible = false 
 main.Parent = gui
 Instance.new("UICorner", main).CornerRadius = UDim.new(0, 10)
 local stroke = Instance.new("UIStroke", main)
 stroke.Color = Color3.fromRGB(0, 170, 255)
 stroke.Thickness = 2
 
--- ФОН (Зимняя картинка)
 local bgImage = Instance.new("ImageLabel")
 bgImage.Size = UDim2.new(1, 0, 1, 0)
 bgImage.BackgroundTransparency = 1
@@ -422,7 +411,7 @@ Instance.new("UICorner", closeBtn).CornerRadius = UDim.new(0, 6)
 -- Мини-кнопка (по центру сверху)
 local miniBtn = Instance.new("TextButton")
 miniBtn.Size = UDim2.new(0, 120, 0, 35)
-miniBtn.Position = UDim2.new(0.5, -60, 0, 10) -- По центру
+miniBtn.Position = UDim2.new(0.5, -60, 0, 10) 
 miniBtn.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
 miniBtn.Text = "❄ ExsutClub"
 miniBtn.TextColor3 = Color3.fromRGB(255,255,255)
@@ -500,7 +489,6 @@ local function createToggle(parent, text, defaultState, callback)
     end)
 end
 
--- ВКЛАДКА: ФАРМ
 local tabFarm = Instance.new("Frame", content)
 tabFarm.Size = UDim2.new(1, 0, 1, 0)
 tabFarm.BackgroundTransparency = 1
@@ -510,7 +498,6 @@ createToggle(tabFarm, "Автофарм (Fly)", false, function(state) CONFIG.Mo
 createToggle(tabFarm, "Автофарм (TP)", false, function(state) CONFIG.Mode = state and "TP" or "None" end)
 createToggle(tabFarm, "Быстрый полёт", false, function(state) CONFIG.Mode = state and "FastFly" or "None" end)
 
--- ВКЛАДКА: ВИЗУАЛ
 local tabVisual = Instance.new("Frame", content)
 tabVisual.Size = UDim2.new(1, 0, 1, 0)
 tabVisual.BackgroundTransparency = 1
@@ -524,7 +511,6 @@ createToggle(tabVisual, "Фейк Korblox", false, function(state) CONFIG.FakeKo
 createToggle(tabVisual, "Аимбот на Убийцу", false, function(state) CONFIG.Aimbot = state; CONFIG.AimbotTarget = "Murderer" end)
 createToggle(tabVisual, "Аимбот на Шерифа", false, function(state) CONFIG.Aimbot = state; CONFIG.AimbotTarget = "Sheriff" end)
 
--- ВКЛАДКА: АТМОСФЕРА
 local tabMisc = Instance.new("Frame", content)
 tabMisc.Size = UDim2.new(1, 0, 1, 0)
 tabMisc.BackgroundTransparency = 1
@@ -537,7 +523,6 @@ createToggle(tabMisc, "Low GFX (ФПС+)", false, function(state) CONFIG.LowGfx 
 createToggle(tabMisc, "Big GFX (Sexy)", false, function(state) CONFIG.BigGfx = state; toggleBigGfx(state) end)
 createToggle(tabMisc, "Анти-АФК", true, function(state) CONFIG.AntiAFK = state end)
 
--- Ссылка на ТГ внизу меню
 local tgFooter = Instance.new("TextButton", main)
 tgFooter.Size = UDim2.new(1, 0, 0, 25)
 tgFooter.Position = UDim2.new(0, 0, 1, -25)
@@ -551,7 +536,6 @@ tgFooter.MouseButton1Click:Connect(function()
     pcall(function() setclipboard("https://t.me/ExsutClub") end) 
 end)
 
--- Навигация
 local function addSideBtn(text, frameToOpen)
     local b = Instance.new("TextButton", sideBar)
     b.Size = UDim2.new(0, 110, 0, 30)
@@ -578,4 +562,4 @@ addSideBtn("Атмосфера", tabMisc)
 
 RunService.Heartbeat:Connect(function() if CONFIG.ESP_Highlight then updateESP() end end)
 
-print("ExsutClub v15 загружен!")
+print("ExsutClub v16 загружен!")
