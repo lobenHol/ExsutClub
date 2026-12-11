@@ -1,5 +1,5 @@
 --============================================================
--- ExsutClub v17 (Big Start Button + Working Menu)
+-- ExsutClub v18 (Clean UI + Open Button)
 --============================================================
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
@@ -8,7 +8,6 @@ local TweenService = game:GetService("TweenService")
 local Lighting = game:GetService("Lighting")
 local LP = Players.LocalPlayer
 
--- Глобальная переменная для запуска
 local SCRIPT_RUNNING = false
 
 local CONFIG = {
@@ -314,19 +313,19 @@ gui.IgnoreGuiInset = true
 gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 gui.Parent = LP:WaitForChild("PlayerGui")
 
--- 1. КНОПКА ЗАПУСКА (По центру сверху)
-local startBtn = Instance.new("TextButton")
-startBtn.Size = UDim2.new(0, 250, 0, 50)
-startBtn.Position = UDim2.new(0.5, -125, 0, 20)
-startBtn.BackgroundColor3 = Color3.fromRGB(200, 0, 0)
-startBtn.Text = "▶ ЗАПУСТИТЬ СКРИПТ"
-startBtn.TextColor3 = Color3.new(1,1,1)
-startBtn.Font = Enum.Font.GothamBlack
-startBtn.TextSize = 18
-startBtn.Parent = gui
-Instance.new("UICorner", startBtn).CornerRadius = UDim.new(0, 8)
-local sStroke = Instance.new("UIStroke", startBtn)
-sStroke.Color = Color3.fromRGB(255, 255, 255)
+-- 1. КНОПКА ОТКРЫТИЯ (По центру сверху)
+local openBtn = Instance.new("TextButton")
+openBtn.Size = UDim2.new(0, 220, 0, 45)
+openBtn.Position = UDim2.new(0.5, -110, 0, 20)
+openBtn.BackgroundColor3 = Color3.fromRGB(200, 0, 0)
+openBtn.Text = "❄ ОТКРЫТЬ МЕНЮ ❄"
+openBtn.TextColor3 = Color3.new(1,1,1)
+openBtn.Font = Enum.Font.GothamBlack
+openBtn.TextSize = 16
+openBtn.Parent = gui
+Instance.new("UICorner", openBtn).CornerRadius = UDim.new(0, 8)
+local sStroke = Instance.new("UIStroke", openBtn)
+sStroke.Color = Color3.fromRGB(0, 170, 255)
 sStroke.Thickness = 2
 
 -- 2. ОСНОВНОЕ МЕНЮ (Скрыто изначально)
@@ -383,38 +382,16 @@ closeBtn.Font = Enum.Font.GothamBold
 closeBtn.Parent = topBar
 Instance.new("UICorner", closeBtn).CornerRadius = UDim.new(0, 6)
 
--- Мини-кнопка (появляется после закрытия)
-local miniBtn = Instance.new("TextButton")
-miniBtn.Size = UDim2.new(0, 120, 0, 35)
-miniBtn.Position = UDim2.new(0.5, -60, 0, 20) 
-miniBtn.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
-miniBtn.Text = "❄ ExsutClub"
-miniBtn.TextColor3 = Color3.fromRGB(255,255,255)
-miniBtn.Font = Enum.Font.GothamBold
-miniBtn.TextSize = 14
-miniBtn.Visible = false
-miniBtn.Active = true
-miniBtn.Draggable = true
-miniBtn.Parent = gui
-Instance.new("UICorner", miniBtn).CornerRadius = UDim.new(0, 6)
-local miniStroke = Instance.new("UIStroke", miniBtn)
-miniStroke.Color = Color3.fromRGB(0, 170, 255)
-miniStroke.Thickness = 2
-
--- Логика кнопки запуска
-startBtn.MouseButton1Click:Connect(function()
+-- Логика кнопки открытия
+openBtn.MouseButton1Click:Connect(function()
     SCRIPT_RUNNING = true
-    startBtn.Visible = false
+    openBtn.Visible = false
     main.Visible = true
 end)
 
 closeBtn.MouseButton1Click:Connect(function() 
     main.Visible = false 
-    miniBtn.Visible = true 
-end)
-miniBtn.MouseButton1Click:Connect(function() 
-    miniBtn.Visible = false 
-    main.Visible = true 
+    openBtn.Visible = true 
 end)
 
 local sideBar = Instance.new("Frame")
@@ -505,20 +482,6 @@ createToggle(tabMisc, "Low GFX (ФПС+)", false, function(state) CONFIG.LowGfx 
 createToggle(tabMisc, "Big GFX (Sexy)", false, function(state) CONFIG.BigGfx = state; toggleBigGfx(state) end)
 createToggle(tabMisc, "Анти-АФК", true, function(state) CONFIG.AntiAFK = state end)
 
--- ТГ внизу меню
-local tgFooter = Instance.new("TextButton", main)
-tgFooter.Size = UDim2.new(1, 0, 0, 25)
-tgFooter.Position = UDim2.new(0, 0, 1, -25)
-tgFooter.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
-tgFooter.BackgroundTransparency = 0.5
-tgFooter.Text = "Наш Telegram: https://t.me/ExsutClub | Подпишись!"
-tgFooter.TextColor3 = Color3.fromRGB(0, 170, 255)
-tgFooter.Font = Enum.Font.GothamBold
-tgFooter.TextSize = 12
-tgFooter.MouseButton1Click:Connect(function() 
-    pcall(function() setclipboard("https://t.me/ExsutClub") end) 
-end)
-
 local function addSideBtn(text, frameToOpen)
     local b = Instance.new("TextButton", sideBar)
     b.Size = UDim2.new(0, 110, 0, 30)
@@ -547,4 +510,4 @@ RunService.Heartbeat:Connect(function()
     if SCRIPT_RUNNING and CONFIG.ESP_Highlight then updateESP() end 
 end)
 
-print("ExsutClub v17 загружен! Ищи красную кнопку сверху.")
+print("ExsutClub v18 загружен! Нажми 'ОТКРЫТЬ МЕНЮ' сверху.")
