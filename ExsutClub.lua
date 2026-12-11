@@ -1,5 +1,5 @@
 --============================================================
--- ExsutClub V22 | MEGA HUB (Fix Auto-Death)
+-- ExsutClub V24 | ESP (Мгновенное определение роли)
 --============================================================
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
@@ -23,6 +23,7 @@ local CONFIG = {
 
 local collected = {}
 local highlights = {}
+local roleCache = {} -- Кэш ролей (чтобы не искать каждый раз)
 
 -- 1. Поиск монет
 local function getCoins()
@@ -36,28 +37,68 @@ local function getCoins()
     return list
 end
 
--- 2. ESP Ролей
+-- 2. Определение роли (Мгновенно)
+local function detectRole(plr)
+    if not plr.Character then return "Innocent" end
+    
+    -- Пытаемся прочитать скрытые атрибуты (если разработчики их оставили)
+    local attrRole = plr:GetAttribute("Role") or plr.Character:GetAttribute("Role")
+    if attrRole then
+        if tostring(attrRole):lower():find("murder") then return "Murderer" end
+        if tostring(attrRole):lower():find("sheriff") then return "Sheriff" end
+    end
+
+    -- Если атрибутов нет, проверяем оружие в руках и рюкзаке
+    for _, t in ipairs(plr.Character:GetChildren()) do
+        if t:IsA("Tool") then
+            if t.Name:lower():find("knife") then return "Murderer" end
+            if t.Name:lower():find("gun") or t.Name:lower():find("revolver") then return "Sheriff" end
+        end
+    end
+    local bp = plr:FindFirstChild("Backpack")
+    if bp then
+        for _, t in ipairs(bp:GetChildren()) do
+            if t:IsA("Tool") then
+                if t.Name:lower():find("knife") then return "Murderer" end
+                if t.Name:lower():find("gun") or t.Name:lower():find("revolver") then return "Sheriff" end
+            end
+        end
+    end
+    return "Innocent"
+end
+
+-- 3. ESP Ролей
 local function updateESP()
     for _, plr in ipairs(Players:GetPlayers()) do
         if plr ~= LP and plr.Character then
-            local role = "Innocent"
-            for _, t in ipairs(plr.Character:GetChildren()) do
-                if t:IsA("Tool") then
-                    if t.Name:lower():find("knife") then role = "Murderer" end
-                    if t.Name:lower():find("gun") or t.Name:lower():find("revolver") then role = "Sheriff" end
-                end
+            local role = detectRole(plr)
+            
+            -- Если роль изменилась, обновляем кэш
+            if roleCache[plr] ~= role then
+                roleCache[plr] = role
             end
-            if CONFIG.ESP_Roles and (role == "Murderer" or role == "Sheriff" or role == "Innocent") then
-                if not highlights[plr] then
-                    local hl = Instance.new("Highlight")
-                    hl.Adornee = plr.Character
-                    hl.Parent = plr.Character
-                    highlights[plr] = hl
+
+            if CONFIG.ESP_Roles then
+                local show = false
+                if role == "Murderer" or role == "Sheriff" then show = true
+                -- Невиновных показываем только если они в кэше (чтобы не мигало)
+                elseif role == "Innocent" and roleCache[plr] then show = true
                 end
-                local hl = highlights[plr]
-                if role == "Murderer" then hl.FillColor = Color3.fromRGB(255, 0, 0)
-                elseif role == "Sheriff" then hl.FillColor = Color3.fromRGB(0, 170, 255)
-                else hl.FillColor = Color3.fromRGB(0, 255, 0) end
+
+                if show then
+                    if not highlights[plr] then
+                        local hl = Instance.new("Highlight")
+                        hl.Adornee = plr.Character
+                        hl.Parent = plr.Character
+                        highlights[plr] = hl
+                    end
+                    local hl = highlights[plr]
+                    if role == "Murderer" then hl.FillColor = Color3.fromRGB(255, 0, 0)
+                    elseif role == "Sheriff" then hl.FillColor = Color3.fromRGB(0, 170, 255)
+                    else hl.FillColor = Color3.fromRGB(0, 255, 0) end
+                else
+                    if highlights[plr] then highlights[plr]:Destroy(); highlights[plr] = nil end
+                end
             else
                 if highlights[plr] then highlights[plr]:Destroy(); highlights[plr] = nil end
             end
@@ -66,28 +107,25 @@ local function updateESP()
 end
 RunService.Heartbeat:Connect(updateESP)
 
--- 3. Уведомитель ролей
+-- 4. Уведомитель ролей
 local notified = false
 RunService.Heartbeat:Connect(function()
     if not CONFIG.RoleNotifier or notified then return end
     local char = LP.Character
     if char then
-        for _, t in ipairs(char:GetChildren()) do
-            if t:IsA("Tool") then
-                if t.Name:lower():find("knife") then
-                    game:GetService("StarterGui"):SetCore("SendNotification", {Title="Роль", Text="Ты Убийца!", Duration=5})
-                    notified = true
-                elseif t.Name:lower():find("gun") then
-                    game:GetService("StarterGui"):SetCore("SendNotification", {Title="Роль", Text="Ты Шериф!", Duration=5})
-                    notified = true
-                end
-            end
+        local role = detectRole(LP)
+        if role == "Murderer" then
+            game:GetService("StarterGui"):SetCore("SendNotification", {Title="Роль", Text="Ты Убийца!", Duration=5})
+            notified = true
+        elseif role == "Sheriff" then
+            game:GetService("StarterGui"):SetCore("SendNotification", {Title="Роль", Text="Ты Шериф!", Duration=5})
+            notified = true
         end
     end
 end)
-LP.CharacterAdded:Connect(function() notified = false end)
+LP.CharacterAdded:Connect(function() notified = false; roleCache = {} end)
 
--- 4. Тихий прицел
+-- 5. Тихий прицел
 RunService.RenderStepped:Connect(function()
     if not CONFIG.SilentAim then return end
     local hrp = LP.Character and LP.Character:FindFirstChild("HumanoidRootPart")
@@ -96,13 +134,7 @@ RunService.RenderStepped:Connect(function()
     local dist = 500
     for _, plr in ipairs(Players:GetPlayers()) do
         if plr ~= LP and plr.Character then
-            local role = "Innocent"
-            for _, t in ipairs(plr.Character:GetChildren()) do
-                if t:IsA("Tool") then
-                    if t.Name:lower():find("knife") then role = "Murderer" end
-                    if t.Name:lower():find("gun") then role = "Sheriff" end
-                end
-            end
+            local role = detectRole(plr)
             if role == "Murderer" or role == "Sheriff" then
                 local thrp = plr.Character:FindFirstChild("HumanoidRootPart")
                 if thrp and (thrp.Position - hrp.Position).Magnitude < dist then
@@ -115,14 +147,13 @@ RunService.RenderStepped:Connect(function()
     if target then workspace.CurrentCamera.CFrame = CFrame.new(workspace.CurrentCamera.CFrame.Position, target.Position) end
 end)
 
--- 5. Режим Бога
+-- 6. Остальные функции (без изменений)
 RunService.Heartbeat:Connect(function()
     if not CONFIG.GodMode then return end
     local hum = LP.Character and LP.Character:FindFirstChildOfClass("Humanoid")
     if hum then hum.Health = hum.MaxHealth end
 end)
 
--- 6. Ноклип + Fly + Speed
 RunService.Stepped:Connect(function()
     if not LP.Character then return end
     if CONFIG.Noclip or CONFIG.AutoFarm or CONFIG.Fly then
@@ -160,13 +191,15 @@ RunService.RenderStepped:Connect(function()
     manualVel.Velocity = dir.Magnitude > 0 and dir.Unit * 50 or Vector3.new(0,0,0)
 end)
 
--- 7. АВТОФАРМ
+-- 7. АВТОФАРМ (без изменений)
 local flyVel
 local currentTarget = nil
 
 task.spawn(function()
     while true do
         if CONFIG.AutoFarm then
+            local coins = getCoins()
+            if #coins == 0 then task.wait(1); continue end
             local hrp = LP.Character and LP.Character:FindFirstChild("HumanoidRootPart")
             if hrp then
                 if currentTarget and (not currentTarget.Parent or collected[currentTarget]) then
@@ -175,7 +208,6 @@ task.spawn(function()
                 end
 
                 if not currentTarget then
-                    local coins = getCoins()
                     local best, dist = nil, math.huge
                     for _, c in ipairs(coins) do
                         local d = (c.Position - hrp.Position).Magnitude
@@ -213,17 +245,16 @@ task.spawn(function()
     end
 end)
 
--- 8. АВТО-СМЕРТЬ (По лидерборду)
+-- 8. АВТО-СМЕРТЬ
 task.spawn(function()
     while true do
         task.wait(2)
         if CONFIG.AutoReset and CONFIG.AutoFarm then
-            -- Ищем лидерборд (Coins)
             local leaderstats = LP:FindFirstChild("leaderstats")
             if leaderstats then
                 local coins = leaderstats:FindFirstChild("Coins") or leaderstats:FindFirstChild("Монеты")
                 if coins and coins:IsA("IntValue") then
-                    if coins.Value >= 40 then -- Если 40 или больше, умираем
+                    if coins.Value >= 40 then
                         print("Собрано 40 монет! Респавн...")
                         local hum = LP.Character and LP.Character:FindFirstChildOfClass("Humanoid")
                         if hum then hum.Health = 0 end
@@ -294,7 +325,7 @@ Instance.new("UICorner", topBar).CornerRadius = UDim.new(0, 10)
 local title = Instance.new("TextLabel")
 title.Size = UDim2.new(1, -80, 1, 0)
 title.BackgroundTransparency = 1
-title.Text = "❄ EXSUT CLUB | V22"
+title.Text = "❄ EXSUT CLUB | V24"
 title.TextColor3 = Color3.fromRGB(0, 170, 255)
 title.Font = Enum.Font.GothamBlack
 title.TextSize = 18
@@ -412,4 +443,4 @@ addSideBtn("💰 Автофарм", tabFarm)
 addSideBtn("👁️ Визуал", tabVisual)
 addSideBtn("⚙️ Миск", tabMisc)
 
-print("ExsutClub V22 MEGA загружен! Авто-смерть по лидерборду.")
+print("ExsutClub V24 загружен! ESP с определением роли.")
