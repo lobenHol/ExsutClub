@@ -1,5 +1,5 @@
 --============================================================
--- ExsutClub v18 (Clean UI + Open Button)
+-- ExsutClub v20 PREMIUM (Part 1)
 --============================================================
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
@@ -12,7 +12,7 @@ local SCRIPT_RUNNING = false
 
 local CONFIG = {
     Mode = "None",
-    FarmSpeed = 50,
+    FarmSpeed = 65, -- Скорость полета
     Noclip = false,
     ESP_Highlight = true,
     AntiAFK = true,
@@ -227,7 +227,7 @@ RunService.Stepped:Connect(function()
     end
 end)
 
---==================== ФАРМ ====================
+--==================== ЧИСТЫЙ ПОЛЕТ (БЕЗ РЫВКОВ) ====================
 local function getCoins()
     local list = {}
     for _, obj in ipairs(workspace:GetDescendants()) do
@@ -239,14 +239,15 @@ local function getCoins()
     return list
 end
 
-local function startFly(hrp, speed)
-    local bv = hrp:FindFirstChild("ExsutFly")
-    if not bv then
-        bv = Instance.new("BodyVelocity")
-        bv.Name = "ExsutFly"
-        bv.MaxForce = Vector3.new(math.huge, math.huge, math.huge)
-        bv.Parent = hrp
+local flyVelocity
+local function startSmoothFly(hrp, speed)
+    if not flyVelocity then
+        flyVelocity = Instance.new("BodyVelocity")
+        flyVelocity.Name = "ExsutSmoothFly"
+        flyVelocity.MaxForce = Vector3.new(math.huge, math.huge, math.huge)
+        flyVelocity.Parent = hrp
     end
+    
     local coins = getCoins()
     if #coins > 0 then
         local best, dist = nil, math.huge
@@ -255,26 +256,40 @@ local function startFly(hrp, speed)
             if d < dist then dist = d; best = c end
         end
         if best then 
-            local dir = (best.Position - hrp.Position).Unit
-            bv.Velocity = dir * speed
+            local targetPos = Vector3.new(best.Position.X, best.Position.Y - 10, best.Position.Z)
+            local dir = (targetPos - hrp.Position).Unit
+            flyVelocity.Velocity = dir * speed
         end
     else
-        bv.Velocity = Vector3.new(0,0,0)
+        flyVelocity.Velocity = Vector3.new(0,0,0)
     end
 end
 
-local function stopFly()
-    local hrp = getHRP()
-    if hrp then
-        local bv = hrp:FindFirstChild("ExsutFly")
-        if bv then bv:Destroy() end
+local function stopSmoothFly()
+    if flyVelocity then
+        flyVelocity:Destroy()
+        flyVelocity = nil
     end
 end
 
 task.spawn(function()
     while true do
         local hrp = getHRP()
-        if SCRIPT_RUNNING and hrp and CONFIG.Mode ~= "None" then
+        if SCRIPT_RUNNING and hrp and CONFIG.Mode == "FastFly" then
+            startSmoothFly(hrp, CONFIG.FarmSpeed)
+            task.wait(0.05)
+        else 
+            stopSmoothFly() 
+            task.wait(0.5) 
+        end
+    end
+end)
+
+-- TP Фарм
+task.spawn(function()
+    while true do
+        local hrp = getHRP()
+        if SCRIPT_RUNNING and hrp and CONFIG.Mode == "TP" then
             local coins = getCoins()
             local best, dist = nil, math.huge
             for _, c in ipairs(coins) do
@@ -282,29 +297,14 @@ task.spawn(function()
                 if d < dist then dist = d; best = c end
             end
             if best then
-                if CONFIG.Mode == "Fly" then 
-                    startFly(hrp, CONFIG.FarmSpeed)
-                    task.wait(0.1)
-                elseif CONFIG.Mode == "TP" then
-                    stopFly()
-                    pcall(function() 
-                        TweenService:Create(hrp, TweenInfo.new(0.2, Enum.EasingStyle.Linear), {CFrame = CFrame.new(best.Position + Vector3.new(0, 2, 0))}):Play() 
-                    end)
-                    task.wait(0.25)
-                elseif CONFIG.Mode == "FastFly" then 
-                    startFly(hrp, 120)
-                    task.wait(0.05) 
-                end
-            else 
-                task.wait(0.5) 
-            end
-        else 
-            stopFly() 
-            task.wait(0.5) 
-        end
+                pcall(function() 
+                    TweenService:Create(hrp, TweenInfo.new(0.2, Enum.EasingStyle.Linear), {CFrame = CFrame.new(best.Position + Vector3.new(0, 2, 0))}):Play() 
+                end)
+                task.wait(0.25)
+            else task.wait(0.5) end
+        else task.wait(0.5) end
     end
 end)
-
 --==================== UI ====================
 local gui = Instance.new("ScreenGui")
 gui.Name = "ExsutClubUI"
@@ -313,13 +313,13 @@ gui.IgnoreGuiInset = true
 gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 gui.Parent = LP:WaitForChild("PlayerGui")
 
--- 1. КНОПКА ОТКРЫТИЯ (По центру сверху)
 local openBtn = Instance.new("TextButton")
 openBtn.Size = UDim2.new(0, 220, 0, 45)
 openBtn.Position = UDim2.new(0.5, -110, 0, 20)
-openBtn.BackgroundColor3 = Color3.fromRGB(200, 0, 0)
+openBtn.BackgroundColor3 = Color3.fromRGB(10, 10, 15)
+openBtn.BackgroundTransparency = 0.3
 openBtn.Text = "❄ ОТКРЫТЬ МЕНЮ ❄"
-openBtn.TextColor3 = Color3.new(1,1,1)
+openBtn.TextColor3 = Color3.fromRGB(0, 170, 255)
 openBtn.Font = Enum.Font.GothamBlack
 openBtn.TextSize = 16
 openBtn.Parent = gui
@@ -328,11 +328,11 @@ local sStroke = Instance.new("UIStroke", openBtn)
 sStroke.Color = Color3.fromRGB(0, 170, 255)
 sStroke.Thickness = 2
 
--- 2. ОСНОВНОЕ МЕНЮ (Скрыто изначально)
 local main = Instance.new("Frame")
-main.Size = UDim2.new(0, 500, 0, 400)
-main.Position = UDim2.new(0.5, -250, 0.5, -200)
+main.Size = UDim2.new(0, 520, 0, 420)
+main.Position = UDim2.new(0.5, -260, 0.5, -210)
 main.BackgroundColor3 = Color3.fromRGB(10, 10, 15)
+main.BackgroundTransparency = 0.2
 main.BorderSizePixel = 0
 main.Active = true
 main.Draggable = true
@@ -344,14 +344,32 @@ local stroke = Instance.new("UIStroke", main)
 stroke.Color = Color3.fromRGB(0, 170, 255)
 stroke.Thickness = 2
 
+-- Твой фон
 local bgImage = Instance.new("ImageLabel")
 bgImage.Size = UDim2.new(1, 0, 1, 0)
 bgImage.BackgroundTransparency = 1
 bgImage.Image = "rbxassetid://137540618822053" 
-bgImage.ImageTransparency = 0.2
+bgImage.ImageTransparency = 0.4
 bgImage.ScaleType = Enum.ScaleType.Crop
 bgImage.Parent = main
 
+-- Снежинки по углам
+local function addSnowflake(pos, rot)
+    local sf = Instance.new("ImageLabel", main)
+    sf.Size = UDim2.new(0, 60, 0, 60)
+    sf.Position = pos
+    sf.BackgroundTransparency = 1
+    sf.Image = "rbxassetid://241614153"
+    sf.ImageColor3 = Color3.fromRGB(0, 170, 255)
+    sf.ImageTransparency = 0.3
+    sf.Rotation = rot
+end
+addSnowflake(UDim2.new(0, -10, 0, -10), 0)
+addSnowflake(UDim2.new(1, -50, 0, -10), 45)
+addSnowflake(UDim2.new(0, -10, 1, -50), -45)
+addSnowflake(UDim2.new(1, -50, 1, -50), 90)
+
+-- Верхняя панель
 local topBar = Instance.new("Frame")
 topBar.Size = UDim2.new(1, 0, 0, 45)
 topBar.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
@@ -382,7 +400,6 @@ closeBtn.Font = Enum.Font.GothamBold
 closeBtn.Parent = topBar
 Instance.new("UICorner", closeBtn).CornerRadius = UDim.new(0, 6)
 
--- Логика кнопки открытия
 openBtn.MouseButton1Click:Connect(function()
     SCRIPT_RUNNING = true
     openBtn.Visible = false
@@ -394,8 +411,9 @@ closeBtn.MouseButton1Click:Connect(function()
     openBtn.Visible = true 
 end)
 
+-- Боковая панель
 local sideBar = Instance.new("Frame")
-sideBar.Size = UDim2.new(0, 130, 1, -55)
+sideBar.Size = UDim2.new(0, 140, 1, -80)
 sideBar.Position = UDim2.new(0, 10, 0, 50)
 sideBar.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
 sideBar.BackgroundTransparency = 0.5
@@ -409,8 +427,8 @@ sideList.HorizontalAlignment = Enum.HorizontalAlignment.Center
 sideList.SortOrder = Enum.SortOrder.LayoutOrder
 
 local content = Instance.new("Frame")
-content.Size = UDim2.new(1, -150, 1, -60)
-content.Position = UDim2.new(0, 145, 0, 50)
+content.Size = UDim2.new(1, -160, 1, -85)
+content.Position = UDim2.new(0, 155, 0, 50)
 content.BackgroundTransparency = 1
 content.Parent = main
 
@@ -448,15 +466,16 @@ local function createToggle(parent, text, defaultState, callback)
     end)
 end
 
+-- ВКЛАДКА: ФАРМ
 local tabFarm = Instance.new("Frame", content)
 tabFarm.Size = UDim2.new(1, 0, 1, 0)
 tabFarm.BackgroundTransparency = 1
 Instance.new("UIListLayout", tabFarm).Padding = UDim.new(0, 8)
 
-createToggle(tabFarm, "Автофарм (Fly)", false, function(state) CONFIG.Mode = state and "Fly" or "None" end)
+createToggle(tabFarm, "Быстрый полет (Fast Fly)", false, function(state) CONFIG.Mode = state and "FastFly" or "None" end)
 createToggle(tabFarm, "Автофарм (TP)", false, function(state) CONFIG.Mode = state and "TP" or "None" end)
-createToggle(tabFarm, "Быстрый полёт", false, function(state) CONFIG.Mode = state and "FastFly" or "None" end)
 
+-- ВКЛАДКА: ВИЗУАЛ
 local tabVisual = Instance.new("Frame", content)
 tabVisual.Size = UDim2.new(1, 0, 1, 0)
 tabVisual.BackgroundTransparency = 1
@@ -470,6 +489,7 @@ createToggle(tabVisual, "Фейк Korblox", false, function(state) CONFIG.FakeKo
 createToggle(tabVisual, "Аимбот на Убийцу", false, function(state) CONFIG.Aimbot = state; CONFIG.AimbotTarget = "Murderer" end)
 createToggle(tabVisual, "Аимбот на Шерифа", false, function(state) CONFIG.Aimbot = state; CONFIG.AimbotTarget = "Sheriff" end)
 
+-- ВКЛАДКА: АТМОСФЕРА
 local tabMisc = Instance.new("Frame", content)
 tabMisc.Size = UDim2.new(1, 0, 1, 0)
 tabMisc.BackgroundTransparency = 1
@@ -482,9 +502,10 @@ createToggle(tabMisc, "Low GFX (ФПС+)", false, function(state) CONFIG.LowGfx 
 createToggle(tabMisc, "Big GFX (Sexy)", false, function(state) CONFIG.BigGfx = state; toggleBigGfx(state) end)
 createToggle(tabMisc, "Анти-АФК", true, function(state) CONFIG.AntiAFK = state end)
 
+-- Кнопки навигации
 local function addSideBtn(text, frameToOpen)
     local b = Instance.new("TextButton", sideBar)
-    b.Size = UDim2.new(0, 110, 0, 30)
+    b.Size = UDim2.new(0, 120, 0, 30)
     b.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
     b.BackgroundTransparency = 0.5
     b.Text = text
@@ -506,8 +527,18 @@ addSideBtn("Автофарм", tabFarm)
 addSideBtn("Визуал/Аим", tabVisual)
 addSideBtn("Атмосфера", tabMisc)
 
+-- Сугробы внизу
+local snowBottom = Instance.new("ImageLabel", main)
+snowBottom.Size = UDim2.new(1, 0, 0, 60)
+snowBottom.Position = UDim2.new(0, 0, 1, -60)
+snowBottom.BackgroundTransparency = 1
+snowBottom.Image = "rbxassetid://1316045217" 
+snowBottom.ImageTransparency = 0.5
+snowBottom.ScaleType = Enum.ScaleType.Stretch
+snowBottom.Parent = main
+
 RunService.Heartbeat:Connect(function() 
     if SCRIPT_RUNNING and CONFIG.ESP_Highlight then updateESP() end 
 end)
 
-print("ExsutClub v18 загружен! Нажми 'ОТКРЫТЬ МЕНЮ' сверху.")
+print("ExsutClub v20 Premium загружен!")
