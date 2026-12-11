@@ -1,31 +1,37 @@
 --============================================================
--- ExsutClub Hub | Walk Farm + ESP
--- Автор оригинала: Zynic (адаптировано)
+-- ExsutClub v13 (УНИВЕРСАЛЬНЫЙ ФАРМ ДЛЯ ВСЕХ КАРТ)
 --============================================================
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local LP = Players.LocalPlayer
 
--- Загружаем Octree
-local Octree = loadstring(game:HttpGet("https://raw.githubusercontent.com/Sleitnick/rbxts-octo-tree/main/src/init.lua", true))()
-
-local rt = {
-    octree = Octree.new(),
-    coinContainer = nil,
-    Material = Enum.Material.Ice,
-    radius = 200,
-    walkspeed = 30,
-    touchedCoins = {},
-    positionChangeConnections = setmetatable({}, { __mode = "v" }),
-    MainGUI = LP:WaitForChild("PlayerGui"):WaitForChild("MainGUI"),
-    ESP = true,
+local SCRIPT_RUNNING = false
+local CONFIG = {
     AutoFarm = false,
+    Speed = 30, -- Скорость ходьбы (30 - безопасно, чтобы не спалиться)
+    ESP = true,
 }
 
-local function getChar() return LP.Character end
-local function getHRP() local c = getChar(); return c and c:FindFirstChild("HumanoidRootPart") end
+--==================== ПОИСК МОНЕТ НА ЛЮБОЙ КАРТЕ ====================
+local function getCoins()
+    local list = {}
+    -- 1. Ищем все объекты с именем Coin_Server или MainCoin во всей игре
+    for _, obj in ipairs(workspace:GetDescendants()) do
+        if (obj.Name == "Coin_Server" or obj.Name == "MainCoin") and (obj:IsA("BasePart") or obj:IsA("MeshPart")) then
+            -- Проверяем, что монета не подобрана (она должна быть видимой)
+            if obj.Parent and obj.Parent.Name ~= "nil" then
+                table.insert(list, obj)
+            end
+        end
+    end
+    return list
+end
 
--- ==================== ESP ====================
+--==================== ФУНКЦИИ ====================
+local function getHRP() local c = LP.Character; return c and c:FindFirstChild("HumanoidRootPart") end
+local function getHum() local c = LP.Character; return c and c:FindFirstChildOfClass("Humanoid") end
+
+--==================== ESP ====================
 local highlights = {}
 local function updateESP()
     for _, plr in ipairs(Players:GetPlayers()) do
@@ -37,7 +43,7 @@ local function updateESP()
                     if t.Name:lower():find("gun") then role = "Sheriff" end
                 end
             end
-            if rt.ESP then
+            if CONFIG.ESP and SCRIPT_RUNNING then
                 if not highlights[plr] then
                     local hl = Instance.new("Highlight")
                     hl.Adornee = plr.Character
@@ -57,103 +63,19 @@ end
 
 RunService.Heartbeat:Connect(updateESP)
 
--- ==================== ФАРМ (Zynic) ====================
-function rt:Character() : (Model)
-    return self.player.Character or self.player.CharacterAdded:Wait()
-end
-
-function rt:Map() : (Model | nil)
-    for _, v in workspace:GetDescendants() do
-        if v:IsA("Model") and v.Name == "Base" then
-            return v.Parent
-        end
-    end
-    return nil
-end
-
-function rt.Disconnect(connection:RBXScriptConnection)
-    if typeof(connection) ~= "RBXScriptConnection" then return end
-    if connection.Connected then connection:Disconnect() end
-end
-
-local function isCoinTouched(coin)
-    return rt.touchedCoins[coin]
-end
-
-local function markCoinAsTouched(coin)
-    rt.touchedCoins[coin] = true
-    local node = rt.octree:FindFirstNode(coin)
-    if node then rt.octree:RemoveNode(node) end
-end
-
-local function setupTouchTracking(coin)
-    local touchInterest = coin:FindFirstChildWhichIsA("TouchTransmitter")
-    if touchInterest then
-        local connection
-        connection = touchInterest.AncestryChanged:Connect(function(_, parent)
-            if parent == nil then
-                markCoinAsTouched(coin)
-                rt.Disconnect(connection)
-            end
-        end)
-        rt.positionChangeConnections[coin] = connection
-    end
-end
-
-local function setupPositionTracking(coin: MeshPart, LastPositonY: number)
-    local connection
-    connection = coin:GetPropertyChangedSignal("Position"):Connect(function()
-        local currentY = coin.Position.Y
-        if LastPositonY and LastPositonY ~= currentY then
-            markCoinAsTouched(coin)
-            rt.Disconnect(connection)
-            coin:Destroy()
-            return
-        end
-    end)
-    rt.positionChangeConnections[coin] = connection
-end
-
-local function populateOctree()
-    rt.octree:ClearAllNodes()
-    for _, descendant in pairs(rt.coinContainer:GetDescendants()) do
-        if descendant:IsA("TouchTransmitter") then
-            local parentCoin = descendant.Parent
-            if not isCoinTouched(parentCoin) then
-                rt.octree:CreateNode(parentCoin.Position, parentCoin)
-                setupTouchTracking(parentCoin)
-            end
-            setupPositionTracking(parentCoin, parentCoin.Position.Y)
-        end
-    end
-    rt.Added = rt.coinContainer.DescendantAdded:Connect(function(descendant)
-        if descendant:IsA("MeshPart") and descendant.Material == rt.Material then
-            local parentCoin = descendant.Parent
-            if not isCoinTouched(parentCoin) then
-                rt.octree:CreateNode(parentCoin.Position, parentCoin)
-                setupTouchTracking(parentCoin)
-                setupPositionTracking(parentCoin, parentCoin.Position.Y)
-            end
-        end
-    end)
-    rt.Removing = rt.coinContainer.DescendantRemoving:Connect(function(descendant)
-        if descendant:IsA("TouchTransmitter") and descendant.Parent.Name == "Coin_Server" then
-            local parentCoin = descendant.Parent
-            if isCoinTouched(parentCoin) then
-                markCoinAsTouched(parentCoin)
-            end
-        end
-    end)
-end
-
-local function moveToPositionSlowly(targetPosition: Vector3, duration: number)
-    rt.humanoidRootPart = rt:Character().PrimaryPart
-    local startPosition = rt.humanoidRootPart.Position
+--==================== ФАРМ (ПЛАВНАЯ ХОДЬБА) ====================
+local function moveToPositionSlowly(targetPosition, duration)
+    local char = LP.Character
+    local hrp = getHRP()
+    if not hrp then return end
+    local startPosition = hrp.Position
     local startTime = tick()
+    
     while true do
+        if not CONFIG.AutoFarm then break end
         local elapsedTime = tick() - startTime
         local alpha = math.min(elapsedTime / duration, 1)
-        rt:Character():PivotTo(CFrame.new(startPosition:Lerp(targetPosition, alpha)))
+        char:PivotTo(CFrame.new(startPosition:Lerp(targetPosition, alpha)))
         if alpha >= 1 then
             task.wait(0.2)
             break
@@ -163,39 +85,34 @@ local function moveToPositionSlowly(targetPosition: Vector3, duration: number)
 end
 
 local function collectCoins()
-    rt.coinContainer = rt:Map():FindFirstChild("CoinContainer")
-    if not rt.coinContainer then
-        warn("CoinContainer not found!")
-        return
-    end
-    rt.waypoint = rt:Character():GetPivot()
-    populateOctree()
-    while rt.AutoFarm do
-        if rt.MainGUI:WaitForChild("Game").CoinBags.Container.SnowToken.FullBagIcon.Visible then
-            print("Full bag")
-            break
-        end
-        local nearestNode = rt.octree:GetNearest(rt:Character().PrimaryPart.Position, rt.radius, 1)[1]
-        if nearestNode then
-            local closestCoin = nearestNode.Object
-            if not isCoinTouched(closestCoin) then
-                local closestCoinPosition = closestCoin.Position
-                local distance = (rt:Character().PrimaryPart.Position - closestCoinPosition).Magnitude
-                local duration = distance / rt.walkspeed
-                moveToPositionSlowly(closestCoinPosition, duration)
-                markCoinAsTouched(closestCoin)
-                task.wait(0.2)
+    local waypoint = getHRP() and getHRP().CFrame
+    while CONFIG.AutoFarm do
+        local coins = getCoins()
+        local best, dist = nil, math.huge
+        local hrp = getHRP()
+        if hrp then
+            for _, c in ipairs(coins) do
+                local d = (c.Position - hrp.Position).Magnitude
+                if d < dist then dist = d; best = c end
             end
+        end
+
+        if best and hrp then
+            -- Если монета близко, идем к ней
+            local duration = math.max(dist / CONFIG.Speed, 0.1)
+            moveToPositionSlowly(best.Position, duration)
+            task.wait(0.2)
         else
-            task.wait(1)
+            task.wait(0.5)
         end
     end
-    if rt.TpBackToStart then
-        rt:Character():PivotTo(rt.waypoint)
+    if waypoint then
+        local hrp = getHRP()
+        if hrp then hrp.CFrame = waypoint end
     end
 end
 
--- ==================== UI ====================
+--==================== UI ====================
 local gui = Instance.new("ScreenGui")
 gui.Name = "ExsutClubHub"
 gui.ResetOnSpawn = false
@@ -218,7 +135,7 @@ stroke.Thickness = 2
 local title = Instance.new("TextLabel")
 title.Size = UDim2.new(1, 0, 0, 40)
 title.BackgroundTransparency = 1
-title.Text = "EXSUT CLUB | HUB"
+title.Text = "❄ EXSUT CLUB | FARM"
 title.TextColor3 = Color3.fromRGB(0, 170, 255)
 title.Font = Enum.Font.GothamBlack
 title.TextSize = 18
@@ -245,18 +162,19 @@ espBtn.Parent = main
 Instance.new("UICorner", espBtn).CornerRadius = UDim.new(0, 6)
 
 farmBtn.MouseButton1Click:Connect(function()
-    rt.AutoFarm = not rt.AutoFarm
-    farmBtn.Text = rt.AutoFarm and "Фарм: ВКЛ" or "Фарм: ВЫКЛ"
-    farmBtn.BackgroundColor3 = rt.AutoFarm and Color3.fromRGB(0, 100, 0) or Color3.fromRGB(40, 40, 40)
-    if rt.AutoFarm then
+    CONFIG.AutoFarm = not CONFIG.AutoFarm
+    SCRIPT_RUNNING = true
+    farmBtn.Text = CONFIG.AutoFarm and "Фарм: ВКЛ" or "Фарм: ВЫКЛ"
+    farmBtn.BackgroundColor3 = CONFIG.AutoFarm and Color3.fromRGB(0, 100, 0) or Color3.fromRGB(40, 40, 40)
+    if CONFIG.AutoFarm then
         task.spawn(collectCoins)
     end
 end)
 
 espBtn.MouseButton1Click:Connect(function()
-    rt.ESP = not rt.ESP
-    espBtn.Text = rt.ESP and "ESP: ВКЛ" or "ESP: ВЫКЛ"
-    espBtn.BackgroundColor3 = rt.ESP and Color3.fromRGB(0, 170, 255) or Color3.fromRGB(40, 40, 40)
+    CONFIG.ESP = not CONFIG.ESP
+    espBtn.Text = CONFIG.ESP and "ESP: ВКЛ" or "ESP: ВЫКЛ"
+    espBtn.BackgroundColor3 = CONFIG.ESP and Color3.fromRGB(0, 170, 255) or Color3.fromRGB(40, 40, 40)
 end)
 
-print("ExsutClub Hub загружен!")
+print("ExsutClub V13 загружен! Ищет монеты на любых картах.")
