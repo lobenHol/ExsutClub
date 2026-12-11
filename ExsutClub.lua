@@ -1,5 +1,5 @@
 --============================================================
--- ExsutClub V37 | MEGA HUB (Жесткая проверка на лобби)
+-- ExsutClub V38 | MEGA HUB (Фикс улета от мардера)
 --============================================================
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
@@ -35,11 +35,10 @@ local currentTarget = nil
 local farmStartTime = nil
 local originalSizes = {}
 
--- 1. Функция проверки лобби (по интерфейсу)
+-- 1. Функция проверки лобби
 local function isInLobby()
     local gui = LP:FindFirstChild("PlayerGui")
     if not gui then return true end
-    -- Ищем надпись "Игра начинается через..." или таймер
     for _, v in ipairs(gui:GetDescendants()) do
         if v:IsA("TextLabel") and (v.Text:find("Игра начинается") or v.Text:find("Waiting for your turn")) then
             return true
@@ -249,11 +248,10 @@ RunService.RenderStepped:Connect(function()
     manualVel.Velocity = dir.Magnitude > 0 and dir.Unit * 50 or Vector3.new(0,0,0)
 end)
 
--- 12. АВТОФАРМ (Жесткая проверка лобби)
+-- 12. АВТОФАРМ (С защитой от улета)
 task.spawn(function()
     while true do
         if CONFIG.AutoFarm then
-            -- Если мы в лобби, ждем
             if isInLobby() then
                 task.wait(1)
                 continue
@@ -267,6 +265,11 @@ task.spawn(function()
 
             local hrp = LP.Character and LP.Character:FindFirstChild("HumanoidRootPart")
             if hrp then
+                -- Защита от улета вверх (если Y больше 30, сбрасываем вниз)
+                if hrp.Position.Y > 30 then
+                    hrp.CFrame = CFrame.new(hrp.Position.X, 5, hrp.Position.Z)
+                end
+
                 if CONFIG.AntiMurderer then
                     local murdererHrp = nil
                     for _, plr in ipairs(Players:GetPlayers()) do
@@ -276,13 +279,15 @@ task.spawn(function()
                         end
                     end
                     if murdererHrp and (murdererHrp.Position - hrp.Position).Magnitude < 30 then
+                        -- Улетаем от убийцы, но не вверх, а горизонтально
                         local dirAway = (hrp.Position - murdererHrp.Position).Unit
+                        dirAway = Vector3.new(dirAway.X, 0, dirAway.Z).Unit -- Только горизонтально
                         if not flyVel then
                             flyVel = Instance.new("BodyVelocity")
                             flyVel.MaxForce = Vector3.new(math.huge, math.huge, math.huge)
                             flyVel.Parent = hrp
                         end
-                        flyVel.Velocity = dirAway * 40
+                        flyVel.Velocity = dirAway * 20 -- Скорость уклонения 20 (не 40)
                         task.wait(0.1)
                         continue
                     end
@@ -425,7 +430,7 @@ Instance.new("UICorner", topBar).CornerRadius = UDim.new(0, 10)
 local title = Instance.new("TextLabel")
 title.Size = UDim2.new(1, -80, 1, 0)
 title.BackgroundTransparency = 1
-title.Text = "❄ EXSUT CLUB | V37"
+title.Text = "❄ EXSUT CLUB | V38"
 title.TextColor3 = Color3.fromRGB(0, 170, 255)
 title.Font = Enum.Font.GothamBlack
 title.TextSize = 18
@@ -594,4 +599,4 @@ addSideBtn("💰 Автофарм", tabFarm)
 addSideBtn("👁️ Визуал", tabVisual)
 addSideBtn("⚙️ Миск", tabMisc)
 
-print("ExsutClub V37 загружен! Жесткая проверка лобби.")
+print("ExsutClub V38 загружен! Фикс улета от мардера.")
