@@ -1,19 +1,19 @@
 --============================================================
--- ExsutClub | Surface Fly + Noclip (Скорость 25)
+-- ExsutClub | Surface Fly (Защита от улёта вверх)
 --============================================================
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
-local UIS = game:GetService("UserInputService")
 local LP = Players.LocalPlayer
 
 local CONFIG = {
     AutoFarm = false,
-    Speed = 25, -- Скорость 25 (безопасно)
+    Speed = 25,
     Noclip = true,
 }
 
 local collected = {}
 local flyVel
+local currentTarget = nil -- Запоминаем текущую цель
 
 -- 1. Поиск монет
 local function getCoins()
@@ -39,22 +39,41 @@ RunService.Stepped:Connect(function()
     end
 end)
 
--- 3. Фарм (Летим по прямой к монете)
+-- 3. Фарм с проверкой цели
 task.spawn(function()
     while true do
         if CONFIG.AutoFarm then
             local hrp = LP.Character and LP.Character:FindFirstChild("HumanoidRootPart")
             if hrp then
-                local coins = getCoins()
-                local best, dist = nil, math.huge
-                for _, c in ipairs(coins) do
-                    local d = (c.Position - hrp.Position).Magnitude
-                    if d < dist then dist = d; best = c end
+                -- Если у нас есть цель, проверяем, существует ли она ещё
+                if currentTarget then
+                    if not currentTarget.Parent or currentTarget.Parent == nil or collected[currentTarget] then
+                        -- Монета исчезла! Сбрасываем цель и останавливаемся
+                        currentTarget = nil
+                        if flyVel then flyVel:Destroy(); flyVel = nil end
+                        task.wait(0.1)
+                    end
                 end
 
-                if best then
+                -- Если цели нет, ищем новую
+                if not currentTarget then
+                    local coins = getCoins()
+                    local best, dist = nil, math.huge
+                    for _, c in ipairs(coins) do
+                        local d = (c.Position - hrp.Position).Magnitude
+                        if d < dist then dist = d; best = c end
+                    end
+                    if best then
+                        currentTarget = best
+                    end
+                end
+
+                -- Летим к цели
+                if currentTarget then
+                    local dist = (currentTarget.Position - hrp.Position).Magnitude
                     if dist < 3 then
-                        collected[best] = true
+                        collected[currentTarget] = true
+                        currentTarget = nil
                         if flyVel then flyVel:Destroy(); flyVel = nil end
                         task.wait(0.1)
                     else
@@ -63,9 +82,8 @@ task.spawn(function()
                             flyVel.MaxForce = Vector3.new(math.huge, math.huge, math.huge)
                             flyVel.Parent = hrp
                         end
-                        -- Летим ровно по координатам монеты (без опускания вниз)
-                        local targetPos = best.Position
-                        local dir = (targetPos - hrp.Position).Unit
+                        -- Летим ровно по координатам
+                        local dir = (currentTarget.Position - hrp.Position).Unit
                         flyVel.Velocity = dir * CONFIG.Speed
                         task.wait(0.1)
                     end
@@ -78,6 +96,7 @@ task.spawn(function()
             end
         else
             if flyVel then flyVel:Destroy(); flyVel = nil end
+            currentTarget = nil
             task.wait(0.5)
         end
     end
@@ -127,4 +146,4 @@ farmBtn.MouseButton1Click:Connect(function()
     farmBtn.BackgroundColor3 = CONFIG.AutoFarm and Color3.fromRGB(0, 100, 0) or Color3.fromRGB(40, 40, 40)
 end)
 
-print("ExsutClub Surface Fly загружен! Летает над картой со скоростью 25.")
+print("ExsutClub Surface Fly (Anti-Up) загружен!")
