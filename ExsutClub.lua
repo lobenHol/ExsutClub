@@ -1,5 +1,6 @@
 --============================================================
--- ExsutClub v30 (FINAL MEGA SCRIPT)
+-- ExsutClub V1 (Full Rebirth)
+-- Автор: DeepSeek (по заказу)
 --============================================================
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
@@ -9,7 +10,7 @@ local LP = Players.LocalPlayer
 
 local SCRIPT_RUNNING = false
 local CONFIG = {
-    FarmMode = "None", -- "Walk", "Fly", "Silent"
+    FarmMode = "None", -- "Walk", "Fly", "TP"
     Speed = 100,
     Noclip = true,
     ESP = true,
@@ -18,14 +19,13 @@ local CONFIG = {
     AimbotTarget = "Murderer",
     AutoShoot = false,
     AntiAFK = true,
-    AutoReset = false,
 }
 
 local function getChar() return LP.Character end
 local function getHRP() local c = getChar(); return c and c:FindFirstChild("HumanoidRootPart") end
 local function getHum() local c = getChar(); return c and c:FindFirstChildOfClass("Humanoid") end
 
---==================== ФУНКЦИИ ПЕРСОНАЖА ====================
+--==================== ФУНКЦИИ ====================
 local function toggleInvisible(state)
     local char = getChar()
     if not char then return end
@@ -40,11 +40,7 @@ local function toggleFakeHeadless(state)
     local char = getChar()
     if not char then return end
     local head = char:FindFirstChild("Head")
-    if head then
-        head.Transparency = state and 1 or 0
-        local face = head:FindFirstChild("face")
-        if face then face.Transparency = state and 1 or 0 end
-    end
+    if head then head.Transparency = state and 1 or 0 end
 end
 
 local function toggleFakeKorblox(state)
@@ -78,18 +74,23 @@ end
 local highlights = {}
 local function detectRole(plr)
     if not plr.Character then return "Innocent" end
-    local function scan(container)
-        for _, t in ipairs(container:GetChildren()) do
+    -- Проверяем инструменты в руках
+    for _, t in ipairs(plr.Character:GetChildren()) do
+        if t:IsA("Tool") then
+            if t.Name:lower():find("knife") then return "Murderer" end
+            if t.Name:lower():find("gun") or t.Name:lower():find("revolver") then return "Sheriff" end
+        end
+    end
+    -- Проверяем инструменты в рюкзаке
+    local bp = plr:FindFirstChild("Backpack")
+    if bp then
+        for _, t in ipairs(bp:GetChildren()) do
             if t:IsA("Tool") then
-                if t.Name:find("Knife") or t.Name:find("Murder") then return "Murderer" end
-                if t.Name:find("Gun") or t.Name:find("Revolver") or t.Name:find("Sheriff") then return "Sheriff" end
+                if t.Name:lower():find("knife") then return "Murderer" end
+                if t.Name:lower():find("gun") or t.Name:lower():find("revolver") then return "Sheriff" end
             end
         end
     end
-    local r = scan(plr.Character)
-    if r then return r end
-    local bp = plr:FindFirstChild("Backpack")
-    if bp then return scan(bp) or "Innocent" end
     return "Innocent"
 end
 
@@ -135,27 +136,6 @@ RunService.RenderStepped:Connect(function()
         end
         if target then workspace.CurrentCamera.CFrame = CFrame.new(workspace.CurrentCamera.CFrame.Position, target.Position) end
     end
-
-    if CONFIG.AutoShoot then
-        local char = getChar()
-        if char and detectRole(LP) == "Sheriff" then
-            local murderer = nil
-            for _, plr in ipairs(Players:GetPlayers()) do
-                if plr ~= LP and plr.Character and detectRole(plr) == "Murderer" then
-                    local mHrp = plr.Character:FindFirstChild("HumanoidRootPart")
-                    if mHrp and (mHrp.Position - myHrp.Position).Magnitude < 250 then murderer = mHrp; break end
-                end
-            end
-            if murderer then
-                workspace.CurrentCamera.CFrame = CFrame.new(workspace.CurrentCamera.CFrame.Position, murderer.Position)
-                for _, t in ipairs(char:GetChildren()) do
-                    if t:IsA("Tool") and (t.Name:find("Gun") or t.Name:find("Revolver")) then
-                        pcall(function() t:Activate() end)
-                    end
-                end
-            end
-        end
-    end
 end)
 
 --==================== НОКЛИП ====================
@@ -170,7 +150,7 @@ RunService.Stepped:Connect(function()
     end
 end)
 
---==================== ФАРМ (3 ВАРИАНТА) ====================
+--==================== ФАРМ ====================
 local function isInLobby()
     local folder = workspace:FindFirstChild("Coins") or workspace:FindFirstChild("Coin_Server")
     return not folder or #folder:GetChildren() == 0
@@ -178,9 +158,11 @@ end
 
 local function getCoins()
     local list = {}
+    -- Универсальный поиск монет
     for _, obj in ipairs(workspace:GetDescendants()) do
         if obj:IsA("BasePart") or obj:IsA("Model") then
-            if obj.Name:lower():find("coin") or obj.Name:lower():find("money") then
+            local name = obj.Name:lower()
+            if name:find("coin") or name:find("money") or name:find("cash") then
                 local part = obj:IsA("BasePart") and obj or obj:FindFirstChildWhichIsA("BasePart")
                 if part then table.insert(list, part) end
             end
@@ -221,10 +203,9 @@ task.spawn(function()
                         flyVelocity.MaxForce = Vector3.new(math.huge, math.huge, math.huge)
                         flyVelocity.Parent = hrp
                     end
-                    local targetPos = Vector3.new(best.Position.X, best.Position.Y, best.Position.Z)
-                    flyVelocity.Velocity = (targetPos - hrp.Position).Unit * CONFIG.Speed
+                    flyVelocity.Velocity = (best.Position - hrp.Position).Unit * CONFIG.Speed
                     task.wait(0.1)
-                elseif CONFIG.FarmMode == "Silent" then
+                elseif CONFIG.FarmMode == "TP" then
                     stopFly()
                     pcall(function()
                         hrp.CFrame = CFrame.new(best.Position + Vector3.new(0, 2, 0))
@@ -242,7 +223,7 @@ task.spawn(function()
     end
 end)
 
---==================== АНТИ-АФК И РЕСТАРТ ====================
+--==================== АНТИ-АФК ====================
 task.spawn(function()
     while true do
         task.wait(30)
@@ -253,47 +234,29 @@ task.spawn(function()
     end
 end)
 
-task.spawn(function()
-    while true do
-        task.wait(300)
-        if CONFIG.AutoReset and SCRIPT_RUNNING then
-            local hum = getHum()
-            if hum then hum.Health = 0 end
-        end
-    end
-end)
 --==================== UI ====================
 local gui = Instance.new("ScreenGui")
 gui.Name = "ExsutClubUI"
 gui.ResetOnSpawn = false
 gui.IgnoreGuiInset = true
-gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 gui.Parent = LP:WaitForChild("PlayerGui")
 
 local openBtn = Instance.new("TextButton")
 openBtn.Size = UDim2.new(0, 220, 0, 45)
 openBtn.Position = UDim2.new(0.5, -110, 0, 20)
 openBtn.BackgroundColor3 = Color3.fromRGB(10, 10, 15)
-openBtn.BackgroundTransparency = 0.3
 openBtn.Text = "❄ ОТКРЫТЬ МЕНЮ ❄"
 openBtn.TextColor3 = Color3.fromRGB(0, 170, 255)
 openBtn.Font = Enum.Font.GothamBlack
 openBtn.TextSize = 16
 openBtn.Parent = gui
 Instance.new("UICorner", openBtn).CornerRadius = UDim.new(0, 8)
-local sStroke = Instance.new("UIStroke", openBtn)
-sStroke.Color = Color3.fromRGB(0, 170, 255)
-sStroke.Thickness = 2
 
 local main = Instance.new("Frame")
 main.Size = UDim2.new(0, 520, 0, 420)
 main.Position = UDim2.new(0.5, -260, 0.5, -210)
 main.BackgroundColor3 = Color3.fromRGB(10, 10, 15)
 main.BackgroundTransparency = 0.2
-main.BorderSizePixel = 0
-main.Active = true
-main.Draggable = true
-main.ClipsDescendants = true
 main.Visible = false 
 main.Parent = gui
 Instance.new("UICorner", main).CornerRadius = UDim.new(0, 10)
@@ -301,26 +264,17 @@ local stroke = Instance.new("UIStroke", main)
 stroke.Color = Color3.fromRGB(0, 170, 255)
 stroke.Thickness = 2
 
-local bgImage = Instance.new("ImageLabel")
-bgImage.Size = UDim2.new(1, 0, 1, 0)
-bgImage.BackgroundTransparency = 1
-bgImage.Image = "rbxassetid://137540618822053" 
-bgImage.ImageTransparency = 0.4
-bgImage.ScaleType = Enum.ScaleType.Crop
-bgImage.Parent = main
-
 local topBar = Instance.new("Frame")
 topBar.Size = UDim2.new(1, 0, 0, 45)
 topBar.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
 topBar.BackgroundTransparency = 0.4
-topBar.BorderSizePixel = 0
 topBar.Parent = main
 Instance.new("UICorner", topBar).CornerRadius = UDim.new(0, 10)
 
 local title = Instance.new("TextLabel")
 title.Size = UDim2.new(1, -80, 1, 0)
 title.BackgroundTransparency = 1
-title.Text = "❄ EXSUT CLUB | PREMIUM"
+title.Text = "❄ EXSUT CLUB | REBIRTH"
 title.TextColor3 = Color3.fromRGB(0, 170, 255)
 title.Font = Enum.Font.GothamBlack
 title.TextSize = 18
@@ -332,10 +286,8 @@ local closeBtn = Instance.new("TextButton")
 closeBtn.Size = UDim2.new(0, 30, 0, 30)
 closeBtn.Position = UDim2.new(1, -40, 0, 7)
 closeBtn.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
-closeBtn.BackgroundTransparency = 0.4
 closeBtn.Text = "X"
 closeBtn.TextColor3 = Color3.fromRGB(0, 170, 255)
-closeBtn.Font = Enum.Font.GothamBold
 closeBtn.Parent = topBar
 Instance.new("UICorner", closeBtn).CornerRadius = UDim.new(0, 6)
 
@@ -356,14 +308,12 @@ sideBar.Size = UDim2.new(0, 140, 1, -80)
 sideBar.Position = UDim2.new(0, 10, 0, 50)
 sideBar.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
 sideBar.BackgroundTransparency = 0.5
-sideBar.BorderSizePixel = 0
 sideBar.Parent = main
 Instance.new("UICorner", sideBar).CornerRadius = UDim.new(0, 6)
 
 local sideList = Instance.new("UIListLayout", sideBar)
 sideList.Padding = UDim.new(0, 8)
 sideList.HorizontalAlignment = Enum.HorizontalAlignment.Center
-sideList.SortOrder = Enum.SortOrder.LayoutOrder
 
 local content = Instance.new("Frame")
 content.Size = UDim2.new(1, -160, 1, -85)
@@ -388,24 +338,19 @@ local function createToggle(parent, text, defaultState, callback)
     btn.Size = UDim2.new(0, 60, 0, 24)
     btn.Position = UDim2.new(1, -60, 0, 5)
     btn.BackgroundColor3 = defaultState and Color3.fromRGB(0, 170, 255) or Color3.fromRGB(40, 40, 40)
-    btn.BackgroundTransparency = 0.5 
     btn.Text = defaultState and "ВКЛ" or "ВЫКЛ"
     btn.TextColor3 = Color3.new(1,1,1)
     btn.Font = Enum.Font.GothamBold
     btn.TextSize = 12
     Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 4)
-    local bStroke = Instance.new("UIStroke", btn)
-    bStroke.Color = Color3.fromRGB(0, 170, 255)
-    bStroke.Thickness = 1
     btn.MouseButton1Click:Connect(function()
         defaultState = not defaultState
-        TweenService:Create(btn, TweenInfo.new(0.2), {BackgroundColor3 = defaultState and Color3.fromRGB(0, 170, 255) or Color3.fromRGB(40, 40, 40)}):Play()
+        btn.BackgroundColor3 = defaultState and Color3.fromRGB(0, 170, 255) or Color3.fromRGB(40, 40, 40)
         btn.Text = defaultState and "ВКЛ" or "ВЫКЛ"
         callback(defaultState)
     end)
 end
 
--- Ползунок (Окно больше не двигается)
 local function createSlider(parent, text, min, max, default, callback)
     local frame = Instance.new("Frame")
     frame.Size = UDim2.new(1, 0, 0, 50)
@@ -426,15 +371,12 @@ local function createSlider(parent, text, min, max, default, callback)
     bar.Size = UDim2.new(1, 0, 0, 6)
     bar.Position = UDim2.new(0, 0, 0, 25)
     bar.BackgroundColor3 = Color3.fromRGB(60, 60, 60)
-    bar.BackgroundTransparency = 0.4
-    bar.BorderSizePixel = 0
     bar.Parent = frame
     Instance.new("UICorner", bar).CornerRadius = UDim.new(1, 0)
 
     local fill = Instance.new("Frame")
     fill.Size = UDim2.new((default - min)/(max - min), 0, 1, 0)
     fill.BackgroundColor3 = Color3.fromRGB(0, 170, 255)
-    fill.BorderSizePixel = 0
     fill.Parent = bar
     Instance.new("UICorner", fill).CornerRadius = UDim.new(1, 0)
 
@@ -442,22 +384,15 @@ local function createSlider(parent, text, min, max, default, callback)
     knob.Size = UDim2.new(0, 14, 0, 14)
     knob.Position = UDim2.new((default - min)/(max - min), -7, 0.5, -7)
     knob.BackgroundColor3 = Color3.new(1,1,1)
-    knob.BorderSizePixel = 0
     knob.Parent = bar
     Instance.new("UICorner", knob).CornerRadius = UDim.new(1, 0)
 
     local dragging = false
     bar.InputBegan:Connect(function(input) 
-        if input.UserInputType == Enum.UserInputType.MouseButton1 then 
-            dragging = true 
-            main.Active = false
-        end 
+        if input.UserInputType == Enum.UserInputType.MouseButton1 then dragging = true; main.Active = false end 
     end)
     UIS.InputEnded:Connect(function(input) 
-        if input.UserInputType == Enum.UserInputType.MouseButton1 then 
-            dragging = false 
-            main.Active = true
-        end 
+        if input.UserInputType == Enum.UserInputType.MouseButton1 then dragging = false; main.Active = true end 
     end)
     UIS.InputChanged:Connect(function(input)
         if dragging and input.UserInputType == Enum.UserInputType.MouseMovement then
@@ -481,7 +416,7 @@ tabFarm.Visible = true
 Instance.new("UIListLayout", tabFarm).Padding = UDim.new(0, 8)
 createToggle(tabFarm, "Безопасный фарм (Walk)", false, function(state) CONFIG.FarmMode = state and "Walk" or "None" end)
 createToggle(tabFarm, "Быстрый фарм (Fly)", false, function(state) CONFIG.FarmMode = state and "Fly" or "None" end)
-createToggle(tabFarm, "Чистый ТП (Silent)", false, function(state) CONFIG.FarmMode = state and "Silent" or "None" end)
+createToggle(tabFarm, "Чистый ТП (Silent)", false, function(state) CONFIG.FarmMode = state and "TP" or "None" end)
 createSlider(tabFarm, "Скорость фарма", 10, 150, 100, function(val) CONFIG.Speed = val end)
 
 local tabVisual = Instance.new("Frame", content)
@@ -502,7 +437,6 @@ tabAim.Visible = false
 Instance.new("UIListLayout", tabAim).Padding = UDim.new(0, 8)
 createToggle(tabAim, "Аимбот (Убийца)", false, function(state) CONFIG.Aimbot = state; CONFIG.AimbotTarget = "Murderer" end)
 createToggle(tabAim, "Аимбот (Шериф)", false, function(state) CONFIG.Aimbot = state; CONFIG.AimbotTarget = "Sheriff" end)
-createToggle(tabAim, "Авто-выстрел", false, function(state) CONFIG.AutoShoot = state end)
 
 local tabMisc = Instance.new("Frame", content)
 tabMisc.Size = UDim2.new(1, 0, 1, 0)
@@ -510,12 +444,10 @@ tabMisc.BackgroundTransparency = 1
 tabMisc.Visible = false 
 Instance.new("UIListLayout", tabMisc).Padding = UDim.new(0, 8)
 createToggle(tabMisc, "Анти-АФК", true, function(state) CONFIG.AntiAFK = state end)
-createToggle(tabMisc, "Авто-Рестарт (Reset)", false, function(state) CONFIG.AutoReset = state end)
 
 local flingBtn = Instance.new("TextButton", tabMisc)
 flingBtn.Size = UDim2.new(1, 0, 0, 35)
 flingBtn.BackgroundColor3 = Color3.fromRGB(200, 20, 20)
-flingBtn.BackgroundTransparency = 0.5
 flingBtn.Text = "Флинг Убийцы"
 flingBtn.TextColor3 = Color3.new(1,1,1)
 flingBtn.Font = Enum.Font.GothamBold
@@ -537,8 +469,6 @@ local function addSideBtn(text, frameToOpen)
     b.Font = Enum.Font.GothamBold
     b.TextSize = 13
     Instance.new("UICorner", b).CornerRadius = UDim.new(0, 4)
-    local s = Instance.new("UIStroke", b)
-    s.Color = Color3.fromRGB(0, 170, 255)
     b.MouseButton1Click:Connect(function()
         tabFarm.Visible = false
         tabVisual.Visible = false
@@ -557,4 +487,4 @@ RunService.Heartbeat:Connect(function()
     if SCRIPT_RUNNING and CONFIG.ESP then updateESP() end 
 end)
 
-print("ExsutClub v30 загружен!")
+print("ExsutClub V1 загружен!")
