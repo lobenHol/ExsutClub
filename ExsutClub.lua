@@ -1,114 +1,43 @@
 --============================================================
--- ExsutClub V10 (STABLE WALK - БЕЗ РЫВКОВ И ТП)
+-- ExsutClub Hub | Walk Farm + ESP
+-- Автор оригинала: Zynic (адаптировано)
 --============================================================
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
-local UIS = game:GetService("UserInputService")
-local TweenService = game:GetService("TweenService")
 local LP = Players.LocalPlayer
 
-local SCRIPT_RUNNING = false
-local CONFIG = {
-    FarmMode = "None", -- "Walk", "Fly"
-    Speed = 100,
-    FlyEnabled = false,
-    FlySpeed = 50,
-    Noclip = true,
+-- Загружаем Octree
+local Octree = loadstring(game:HttpGet("https://raw.githubusercontent.com/Sleitnick/rbxts-octo-tree/main/src/init.lua", true))()
+
+local rt = {
+    octree = Octree.new(),
+    coinContainer = nil,
+    Material = Enum.Material.Ice,
+    radius = 200,
+    walkspeed = 30,
+    touchedCoins = {},
+    positionChangeConnections = setmetatable({}, { __mode = "v" }),
+    MainGUI = LP:WaitForChild("PlayerGui"):WaitForChild("MainGUI"),
     ESP = true,
-    Aimbot = false,
-    AimbotTarget = "Murderer",
-    AntiAFK = true,
+    AutoFarm = false,
 }
 
 local function getChar() return LP.Character end
 local function getHRP() local c = getChar(); return c and c:FindFirstChild("HumanoidRootPart") end
-local function getHum() local c = getChar(); return c and c:FindFirstChildOfClass("Humanoid") end
 
---==================== ФЛАЙ ====================
-local flyVelocity
-local function stopFly()
-    if flyVelocity then flyVelocity:Destroy(); flyVelocity = nil end
-end
-
-RunService.RenderStepped:Connect(function()
-    if not SCRIPT_RUNNING or not CONFIG.FlyEnabled then return end
-    local hrp = getHRP()
-    if not hrp then return end
-    
-    if not flyVelocity then
-        flyVelocity = Instance.new("BodyVelocity")
-        flyVelocity.Name = "Fly"
-        flyVelocity.MaxForce = Vector3.new(math.huge, math.huge, math.huge)
-        flyVelocity.Parent = hrp
-    end
-    
-    local camera = workspace.CurrentCamera
-    local moveDir = Vector3.new()
-    
-    if UIS:IsKeyDown(Enum.KeyCode.W) then moveDir = moveDir + camera.CFrame.LookVector end
-    if UIS:IsKeyDown(Enum.KeyCode.S) then moveDir = moveDir - camera.CFrame.LookVector end
-    if UIS:IsKeyDown(Enum.KeyCode.A) then moveDir = moveDir - camera.CFrame.RightVector end
-    if UIS:IsKeyDown(Enum.KeyCode.D) then moveDir = moveDir + camera.CFrame.RightVector end
-    if UIS:IsKeyDown(Enum.KeyCode.Space) then moveDir = moveDir + Vector3.new(0, 1, 0) end
-    if UIS:IsKeyDown(Enum.KeyCode.LeftControl) then moveDir = moveDir - Vector3.new(0, 1, 0) end
-    
-    if moveDir.Magnitude > 0 then
-        flyVelocity.Velocity = moveDir.Unit * CONFIG.FlySpeed
-    else
-        flyVelocity.Velocity = Vector3.new(0, 0, 0)
-    end
-end)
-
---==================== ФУНКЦИИ ====================
-local function toggleInvisible(state)
-    local char = getChar()
-    if not char then return end
-    for _, part in ipairs(char:GetDescendants()) do
-        if part:IsA("BasePart") and part.Name ~= "HumanoidRootPart" then
-            part.Transparency = state and 1 or 0
-        end
-    end
-end
-
-local function flingPlayer(plr)
-    if plr == LP or not plr.Character then return end
-    local hrp = plr.Character:FindFirstChild("HumanoidRootPart")
-    if hrp then
-        local bv = Instance.new("BodyAngularVelocity")
-        bv.MaxTorque = Vector3.new(math.huge, math.huge, math.huge)
-        bv.AngularVelocity = Vector3.new(10000, 10000, 10000)
-        bv.Parent = hrp
-        task.delay(1, function() if bv then bv:Destroy() end end)
-    end
-end
-
---==================== РОЛИ И ESP ====================
+-- ==================== ESP ====================
 local highlights = {}
-local function detectRole(plr)
-    if not plr.Character then return "Innocent" end
-    for _, t in ipairs(plr.Character:GetChildren()) do
-        if t:IsA("Tool") then
-            if t.Name:lower():find("knife") then return "Murderer" end
-            if t.Name:lower():find("gun") or t.Name:lower():find("revolver") then return "Sheriff" end
-        end
-    end
-    local bp = plr:FindFirstChild("Backpack")
-    if bp then
-        for _, t in ipairs(bp:GetChildren()) do
-            if t:IsA("Tool") then
-                if t.Name:lower():find("knife") then return "Murderer" end
-                if t.Name:lower():find("gun") or t.Name:lower():find("revolver") then return "Sheriff" end
-            end
-        end
-    end
-    return "Innocent"
-end
-
 local function updateESP()
     for _, plr in ipairs(Players:GetPlayers()) do
         if plr ~= LP and plr.Character then
-            local role = detectRole(plr)
-            if CONFIG.ESP and SCRIPT_RUNNING then
+            local role = "Innocent"
+            for _, t in ipairs(plr.Character:GetChildren()) do
+                if t:IsA("Tool") then
+                    if t.Name:lower():find("knife") then role = "Murderer" end
+                    if t.Name:lower():find("gun") then role = "Sheriff" end
+                end
+            end
+            if rt.ESP then
                 if not highlights[plr] then
                     local hl = Instance.new("Highlight")
                     hl.Adornee = plr.Character
@@ -126,341 +55,208 @@ local function updateESP()
     end
 end
 
---==================== АИМБОТ ====================
-RunService.RenderStepped:Connect(function()
-    if not SCRIPT_RUNNING then return end
-    local myHrp = getHRP()
-    if not myHrp then return end
-    if CONFIG.Aimbot then
-        local target = nil
-        local shortestDist = 500
-        for _, plr in ipairs(Players:GetPlayers()) do
-            if plr ~= LP and plr.Character and detectRole(plr) == CONFIG.AimbotTarget then
-                local hrp = plr.Character:FindFirstChild("HumanoidRootPart")
-                if hrp and (hrp.Position - myHrp.Position).Magnitude < shortestDist then
-                    shortestDist = (hrp.Position - myHrp.Position).Magnitude
-                    target = hrp
-                end
-            end
-        end
-        if target then workspace.CurrentCamera.CFrame = CFrame.new(workspace.CurrentCamera.CFrame.Position, target.Position) end
-    end
-end)
+RunService.Heartbeat:Connect(updateESP)
 
---==================== НОКЛИП ====================
-RunService.Stepped:Connect(function()
-    if not SCRIPT_RUNNING then return end
-    local char = getChar()
-    if not char then return end
-    if CONFIG.Noclip then
-        for _, p in ipairs(char:GetDescendants()) do
-            if p:IsA("BasePart") and p.CanCollide then p.CanCollide = false end
-        end
-    end
-end)
-
---==================== СТАБИЛЬНЫЙ ФАРМ (ХОДЬБА) ====================
-local function getCoins()
-    local list = {}
-    for _, obj in ipairs(workspace:GetDescendants()) do
-        if obj.Name == "MainCoin" or obj.Name == "Coin_Server" then
-            local part = obj:IsA("BasePart") and obj or obj:FindFirstChildWhichIsA("BasePart")
-            if part then table.insert(list, part) end
-        end
-    end
-    return list
+-- ==================== ФАРМ (Zynic) ====================
+function rt:Character() : (Model)
+    return self.player.Character or self.player.CharacterAdded:Wait()
 end
 
-task.spawn(function()
-    while true do
-        local hrp = getHRP()
-        local hum = getHum()
-        if SCRIPT_RUNNING and hrp and hum and CONFIG.FarmMode ~= "None" then
-            local coins = getCoins()
-            local best, dist = nil, math.huge
-            for _, c in ipairs(coins) do
-                local d = (c.Position - hrp.Position).Magnitude
-                if d < dist then dist = d; best = c end
-            end
+function rt:Map() : (Model | nil)
+    for _, v in workspace:GetDescendants() do
+        if v:IsA("Model") and v.Name == "Base" then
+            return v.Parent
+        end
+    end
+    return nil
+end
 
-            if best then
-                -- Идем пешком (MoveTo), это не вызывает рывков
-                hum.WalkSpeed = CONFIG.Speed
-                hum:MoveTo(best.Position)
-                task.wait(0.5)
-            else
-                task.wait(0.5)
+function rt.Disconnect(connection:RBXScriptConnection)
+    if typeof(connection) ~= "RBXScriptConnection" then return end
+    if connection.Connected then connection:Disconnect() end
+end
+
+local function isCoinTouched(coin)
+    return rt.touchedCoins[coin]
+end
+
+local function markCoinAsTouched(coin)
+    rt.touchedCoins[coin] = true
+    local node = rt.octree:FindFirstNode(coin)
+    if node then rt.octree:RemoveNode(node) end
+end
+
+local function setupTouchTracking(coin)
+    local touchInterest = coin:FindFirstChildWhichIsA("TouchTransmitter")
+    if touchInterest then
+        local connection
+        connection = touchInterest.AncestryChanged:Connect(function(_, parent)
+            if parent == nil then
+                markCoinAsTouched(coin)
+                rt.Disconnect(connection)
+            end
+        end)
+        rt.positionChangeConnections[coin] = connection
+    end
+end
+
+local function setupPositionTracking(coin: MeshPart, LastPositonY: number)
+    local connection
+    connection = coin:GetPropertyChangedSignal("Position"):Connect(function()
+        local currentY = coin.Position.Y
+        if LastPositonY and LastPositonY ~= currentY then
+            markCoinAsTouched(coin)
+            rt.Disconnect(connection)
+            coin:Destroy()
+            return
+        end
+    end)
+    rt.positionChangeConnections[coin] = connection
+end
+
+local function populateOctree()
+    rt.octree:ClearAllNodes()
+    for _, descendant in pairs(rt.coinContainer:GetDescendants()) do
+        if descendant:IsA("TouchTransmitter") then
+            local parentCoin = descendant.Parent
+            if not isCoinTouched(parentCoin) then
+                rt.octree:CreateNode(parentCoin.Position, parentCoin)
+                setupTouchTracking(parentCoin)
+            end
+            setupPositionTracking(parentCoin, parentCoin.Position.Y)
+        end
+    end
+    rt.Added = rt.coinContainer.DescendantAdded:Connect(function(descendant)
+        if descendant:IsA("MeshPart") and descendant.Material == rt.Material then
+            local parentCoin = descendant.Parent
+            if not isCoinTouched(parentCoin) then
+                rt.octree:CreateNode(parentCoin.Position, parentCoin)
+                setupTouchTracking(parentCoin)
+                setupPositionTracking(parentCoin, parentCoin.Position.Y)
+            end
+        end
+    end)
+    rt.Removing = rt.coinContainer.DescendantRemoving:Connect(function(descendant)
+        if descendant:IsA("TouchTransmitter") and descendant.Parent.Name == "Coin_Server" then
+            local parentCoin = descendant.Parent
+            if isCoinTouched(parentCoin) then
+                markCoinAsTouched(parentCoin)
+            end
+        end
+    end)
+end
+
+local function moveToPositionSlowly(targetPosition: Vector3, duration: number)
+    rt.humanoidRootPart = rt:Character().PrimaryPart
+    local startPosition = rt.humanoidRootPart.Position
+    local startTime = tick()
+    while true do
+        local elapsedTime = tick() - startTime
+        local alpha = math.min(elapsedTime / duration, 1)
+        rt:Character():PivotTo(CFrame.new(startPosition:Lerp(targetPosition, alpha)))
+        if alpha >= 1 then
+            task.wait(0.2)
+            break
+        end
+        task.wait()
+    end
+end
+
+local function collectCoins()
+    rt.coinContainer = rt:Map():FindFirstChild("CoinContainer")
+    if not rt.coinContainer then
+        warn("CoinContainer not found!")
+        return
+    end
+    rt.waypoint = rt:Character():GetPivot()
+    populateOctree()
+    while rt.AutoFarm do
+        if rt.MainGUI:WaitForChild("Game").CoinBags.Container.SnowToken.FullBagIcon.Visible then
+            print("Full bag")
+            break
+        end
+        local nearestNode = rt.octree:GetNearest(rt:Character().PrimaryPart.Position, rt.radius, 1)[1]
+        if nearestNode then
+            local closestCoin = nearestNode.Object
+            if not isCoinTouched(closestCoin) then
+                local closestCoinPosition = closestCoin.Position
+                local distance = (rt:Character().PrimaryPart.Position - closestCoinPosition).Magnitude
+                local duration = distance / rt.walkspeed
+                moveToPositionSlowly(closestCoinPosition, duration)
+                markCoinAsTouched(closestCoin)
+                task.wait(0.2)
             end
         else
-            task.wait(0.5)
+            task.wait(1)
         end
     end
-end)
-
---==================== АНТИ-АФК ====================
-task.spawn(function()
-    while true do
-        task.wait(30)
-        if CONFIG.AntiAFK and SCRIPT_RUNNING then
-            local hum = getHum()
-            if hum then pcall(function() hum:Move(Vector3.new(math.random(-1,1), 0, math.random(-1,1)), Vector3.new(0,0,0)) end) end
-        end
+    if rt.TpBackToStart then
+        rt:Character():PivotTo(rt.waypoint)
     end
-end)
+end
 
---==================== UI ====================
+-- ==================== UI ====================
 local gui = Instance.new("ScreenGui")
-gui.Name = "ExsutClubUI"
+gui.Name = "ExsutClubHub"
 gui.ResetOnSpawn = false
-gui.IgnoreGuiInset = true
 gui.Parent = LP:WaitForChild("PlayerGui")
 
-local openBtn = Instance.new("TextButton")
-openBtn.Size = UDim2.new(0, 220, 0, 45)
-openBtn.Position = UDim2.new(0.5, -110, 0, 20)
-openBtn.BackgroundColor3 = Color3.fromRGB(10, 10, 15)
-openBtn.Text = "❄ ОТКРЫТЬ МЕНЮ ❄"
-openBtn.TextColor3 = Color3.fromRGB(0, 170, 255)
-openBtn.Font = Enum.Font.GothamBlack
-openBtn.TextSize = 16
-openBtn.Parent = gui
-Instance.new("UICorner", openBtn).CornerRadius = UDim.new(0, 8)
-
 local main = Instance.new("Frame")
-main.Size = UDim2.new(0, 520, 0, 420)
-main.Position = UDim2.new(0.5, -260, 0.5, -210)
+main.Size = UDim2.new(0, 300, 0, 200)
+main.Position = UDim2.new(0.5, -150, 0.5, -100)
 main.BackgroundColor3 = Color3.fromRGB(10, 10, 15)
 main.BackgroundTransparency = 0.2
-main.Visible = false 
+main.BorderSizePixel = 0
+main.Active = true
+main.Draggable = true
 main.Parent = gui
 Instance.new("UICorner", main).CornerRadius = UDim.new(0, 10)
 local stroke = Instance.new("UIStroke", main)
 stroke.Color = Color3.fromRGB(0, 170, 255)
 stroke.Thickness = 2
 
-local topBar = Instance.new("Frame")
-topBar.Size = UDim2.new(1, 0, 0, 45)
-topBar.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
-topBar.BackgroundTransparency = 0.4
-topBar.Parent = main
-Instance.new("UICorner", topBar).CornerRadius = UDim.new(0, 10)
-
 local title = Instance.new("TextLabel")
-title.Size = UDim2.new(1, -80, 1, 0)
+title.Size = UDim2.new(1, 0, 0, 40)
 title.BackgroundTransparency = 1
-title.Text = "❄ EXSUT CLUB | V10"
+title.Text = "EXSUT CLUB | HUB"
 title.TextColor3 = Color3.fromRGB(0, 170, 255)
 title.Font = Enum.Font.GothamBlack
 title.TextSize = 18
-title.TextXAlignment = Enum.TextXAlignment.Left
-title.Position = UDim2.new(0, 15, 0, 0)
-title.Parent = topBar
+title.Parent = main
 
-local closeBtn = Instance.new("TextButton")
-closeBtn.Size = UDim2.new(0, 30, 0, 30)
-closeBtn.Position = UDim2.new(1, -40, 0, 7)
-closeBtn.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
-closeBtn.Text = "X"
-closeBtn.TextColor3 = Color3.fromRGB(0, 170, 255)
-closeBtn.Parent = topBar
-Instance.new("UICorner", closeBtn).CornerRadius = UDim.new(0, 6)
+local farmBtn = Instance.new("TextButton")
+farmBtn.Size = UDim2.new(1, -20, 0, 40)
+farmBtn.Position = UDim2.new(0, 10, 0, 50)
+farmBtn.BackgroundColor3 = Color3.fromRGB(40, 40, 40)
+farmBtn.Text = "Фарм: ВЫКЛ"
+farmBtn.TextColor3 = Color3.new(1,1,1)
+farmBtn.Font = Enum.Font.GothamBold
+farmBtn.Parent = main
+Instance.new("UICorner", farmBtn).CornerRadius = UDim.new(0, 6)
 
-local sideBar = Instance.new("Frame")
-sideBar.Size = UDim2.new(0, 140, 1, -80)
-sideBar.Position = UDim2.new(0, 10, 0, 50)
-sideBar.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
-sideBar.BackgroundTransparency = 0.5
-sideBar.Parent = main
-Instance.new("UICorner", sideBar).CornerRadius = UDim.new(0, 6)
+local espBtn = Instance.new("TextButton")
+espBtn.Size = UDim2.new(1, -20, 0, 40)
+espBtn.Position = UDim2.new(0, 10, 0, 100)
+espBtn.BackgroundColor3 = Color3.fromRGB(0, 170, 255)
+espBtn.Text = "ESP: ВКЛ"
+espBtn.TextColor3 = Color3.new(1,1,1)
+espBtn.Font = Enum.Font.GothamBold
+espBtn.Parent = main
+Instance.new("UICorner", espBtn).CornerRadius = UDim.new(0, 6)
 
-local sideList = Instance.new("UIListLayout", sideBar)
-sideList.Padding = UDim.new(0, 8)
-sideList.HorizontalAlignment = Enum.HorizontalAlignment.Center
-
-local content = Instance.new("Frame")
-content.Size = UDim2.new(1, -160, 1, -85)
-content.Position = UDim2.new(0, 155, 0, 50)
-content.BackgroundTransparency = 1
-content.Parent = main
-
-local tabFarm = Instance.new("Frame", content)
-tabFarm.Size = UDim2.new(1, 0, 1, 0)
-tabFarm.BackgroundTransparency = 1
-tabFarm.Visible = true 
-Instance.new("UIListLayout", tabFarm).Padding = UDim.new(0, 8)
-
-local tabVisual = Instance.new("Frame", content)
-tabVisual.Size = UDim2.new(1, 0, 1, 0)
-tabVisual.BackgroundTransparency = 1
-tabVisual.Visible = false 
-Instance.new("UIListLayout", tabVisual).Padding = UDim.new(0, 8)
-
-local tabAim = Instance.new("Frame", content)
-tabAim.Size = UDim2.new(1, 0, 1, 0)
-tabAim.BackgroundTransparency = 1
-tabAim.Visible = false 
-Instance.new("UIListLayout", tabAim).Padding = UDim.new(0, 8)
-
-local tabMisc = Instance.new("Frame", content)
-tabMisc.Size = UDim2.new(1, 0, 1, 0)
-tabMisc.BackgroundTransparency = 1
-tabMisc.Visible = false 
-Instance.new("UIListLayout", tabMisc).Padding = UDim.new(0, 8)
-
-openBtn.MouseButton1Click:Connect(function()
-    SCRIPT_RUNNING = true
-    openBtn.Visible = false
-    main.Visible = true
-    tabFarm.Visible = true
-end)
-
-closeBtn.MouseButton1Click:Connect(function() 
-    main.Visible = false 
-    openBtn.Visible = true 
-end)
-
-local function createToggle(parent, text, defaultState, callback)
-    local frame = Instance.new("Frame")
-    frame.Size = UDim2.new(1, 0, 0, 35)
-    frame.BackgroundTransparency = 1
-    frame.Parent = parent
-    local lbl = Instance.new("TextLabel", frame)
-    lbl.Size = UDim2.new(0, 200, 1, 0)
-    lbl.BackgroundTransparency = 1
-    lbl.Text = text
-    lbl.TextColor3 = Color3.fromRGB(220, 220, 220)
-    lbl.Font = Enum.Font.Gotham
-    lbl.TextSize = 14
-    lbl.TextXAlignment = Enum.TextXAlignment.Left
-    local btn = Instance.new("TextButton", frame)
-    btn.Size = UDim2.new(0, 60, 0, 24)
-    btn.Position = UDim2.new(1, -60, 0, 5)
-    btn.BackgroundColor3 = defaultState and Color3.fromRGB(0, 170, 255) or Color3.fromRGB(40, 40, 40)
-    btn.Text = defaultState and "ВКЛ" or "ВЫКЛ"
-    btn.TextColor3 = Color3.new(1,1,1)
-    btn.Font = Enum.Font.GothamBold
-    btn.TextSize = 12
-    Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 4)
-    btn.MouseButton1Click:Connect(function()
-        defaultState = not defaultState
-        btn.BackgroundColor3 = defaultState and Color3.fromRGB(0, 170, 255) or Color3.fromRGB(40, 40, 40)
-        btn.Text = defaultState and "ВКЛ" or "ВЫКЛ"
-        callback(defaultState)
-    end)
-end
-
-local function createSlider(parent, text, min, max, default, callback)
-    local frame = Instance.new("Frame")
-    frame.Size = UDim2.new(1, 0, 0, 50)
-    frame.BackgroundTransparency = 1
-    frame.Parent = parent
-
-    local lbl = Instance.new("TextLabel")
-    lbl.Size = UDim2.new(1, 0, 0, 20)
-    lbl.BackgroundTransparency = 1
-    lbl.Text = text..": "..default
-    lbl.TextColor3 = Color3.fromRGB(220, 220, 220)
-    lbl.Font = Enum.Font.Gotham
-    lbl.TextSize = 13
-    lbl.TextXAlignment = Enum.TextXAlignment.Left
-    lbl.Parent = frame
-
-    local bar = Instance.new("Frame")
-    bar.Size = UDim2.new(1, 0, 0, 6)
-    bar.Position = UDim2.new(0, 0, 0, 25)
-    bar.BackgroundColor3 = Color3.fromRGB(60, 60, 60)
-    bar.Parent = frame
-    Instance.new("UICorner", bar).CornerRadius = UDim.new(1, 0)
-
-    local fill = Instance.new("Frame")
-    fill.Size = UDim2.new((default - min)/(max - min), 0, 1, 0)
-    fill.BackgroundColor3 = Color3.fromRGB(0, 170, 255)
-    fill.Parent = bar
-    Instance.new("UICorner", fill).CornerRadius = UDim.new(1, 0)
-
-    local knob = Instance.new("Frame")
-    knob.Size = UDim2.new(0, 14, 0, 14)
-    knob.Position = UDim2.new((default - min)/(max - min), -7, 0.5, -7)
-    knob.BackgroundColor3 = Color3.new(1,1,1)
-    knob.Parent = bar
-    Instance.new("UICorner", knob).CornerRadius = UDim.new(1, 0)
-
-    local dragging = false
-    bar.InputBegan:Connect(function(input) 
-        if input.UserInputType == Enum.UserInputType.MouseButton1 then dragging = true; main.Active = false end 
-    end)
-    UIS.InputEnded:Connect(function(input) 
-        if input.UserInputType == Enum.UserInputType.MouseButton1 then dragging = false; main.Active = true end 
-    end)
-    UIS.InputChanged:Connect(function(input)
-        if dragging and input.UserInputType == Enum.UserInputType.MouseMovement then
-            local mouseX = UIS:GetMouseLocation().X
-            local barAbsX = bar.AbsolutePosition.X
-            local barAbsW = bar.AbsoluteSize.X
-            local pct = math.clamp((mouseX - barAbsX) / barAbsW, 0, 1)
-            fill.Size = UDim2.new(pct, 0, 1, 0)
-            knob.Position = UDim2.new(pct, -7, 0.5, -7)
-            local val = math.floor(min + (max - min) * pct)
-            lbl.Text = text..": "..val
-            callback(val)
-        end
-    end)
-end
-
-createToggle(tabFarm, "Включить Фарм", false, function(state) CONFIG.FarmMode = state and "Walk" or "None" end)
-createSlider(tabFarm, "Скорость", 10, 150, 100, function(val) CONFIG.Speed = val end)
-
-createToggle(tabVisual, "ESP Подсветка", true, function(state) CONFIG.ESP = state end)
-createToggle(tabVisual, "Невидимость", false, function(state) toggleInvisible(state) end)
-createToggle(tabVisual, "Ноклип", true, function(state) CONFIG.Noclip = state end)
-
-createToggle(tabAim, "Аимбот (Убийца)", false, function(state) CONFIG.Aimbot = state; CONFIG.AimbotTarget = "Murderer" end)
-createToggle(tabAim, "Аимбот (Шериф)", false, function(state) CONFIG.Aimbot = state; CONFIG.AimbotTarget = "Sheriff" end)
-
-createToggle(tabMisc, "Анти-АФК", true, function(state) CONFIG.AntiAFK = state end)
-createToggle(tabMisc, "Включить Флай (Fly)", false, function(state) CONFIG.FlyEnabled = state; if not state then stopFly() end end)
-createSlider(tabMisc, "Скорость Флая", 10, 200, 50, function(val) CONFIG.FlySpeed = val end)
-
-local flingBtn = Instance.new("TextButton", tabMisc)
-flingBtn.Size = UDim2.new(1, 0, 0, 35)
-flingBtn.BackgroundColor3 = Color3.fromRGB(200, 20, 20)
-flingBtn.Text = "Флинг Убийцы"
-flingBtn.TextColor3 = Color3.new(1,1,1)
-flingBtn.Font = Enum.Font.GothamBold
-flingBtn.Parent = tabMisc
-Instance.new("UICorner", flingBtn).CornerRadius = UDim.new(0,4)
-flingBtn.MouseButton1Click:Connect(function()
-    for _, plr in ipairs(Players:GetPlayers()) do
-        if detectRole(plr) == "Murderer" then flingPlayer(plr) end
+farmBtn.MouseButton1Click:Connect(function()
+    rt.AutoFarm = not rt.AutoFarm
+    farmBtn.Text = rt.AutoFarm and "Фарм: ВКЛ" or "Фарм: ВЫКЛ"
+    farmBtn.BackgroundColor3 = rt.AutoFarm and Color3.fromRGB(0, 100, 0) or Color3.fromRGB(40, 40, 40)
+    if rt.AutoFarm then
+        task.spawn(collectCoins)
     end
 end)
 
-local function addSideBtn(text, frameToOpen)
-    local b = Instance.new("TextButton", sideBar)
-    b.Size = UDim2.new(0, 120, 0, 30)
-    b.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
-    b.BackgroundTransparency = 0.5
-    b.Text = text
-    b.TextColor3 = Color3.fromRGB(0, 170, 255)
-    b.Font = Enum.Font.GothamBold
-    b.TextSize = 13
-    Instance.new("UICorner", b).CornerRadius = UDim.new(0, 4)
-    b.MouseButton1Click:Connect(function()
-        tabFarm.Visible = false
-        tabVisual.Visible = false
-        tabAim.Visible = false
-        tabMisc.Visible = false
-        frameToOpen.Visible = true
-    end)
-end
-
-addSideBtn("Автофарм", tabFarm)
-addSideBtn("Визуал", tabVisual)
-addSideBtn("Аимбот", tabAim)
-addSideBtn("Миск", tabMisc)
-
-RunService.Heartbeat:Connect(function() 
-    if SCRIPT_RUNNING and CONFIG.ESP then updateESP() end 
+espBtn.MouseButton1Click:Connect(function()
+    rt.ESP = not rt.ESP
+    espBtn.Text = rt.ESP and "ESP: ВКЛ" or "ESP: ВЫКЛ"
+    espBtn.BackgroundColor3 = rt.ESP and Color3.fromRGB(0, 170, 255) or Color3.fromRGB(40, 40, 40)
 end)
 
-print("ExsutClub V10 загружен! Стабильный фарм без рывков.")
+print("ExsutClub Hub загружен!")
