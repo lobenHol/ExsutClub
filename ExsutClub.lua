@@ -1,5 +1,5 @@
 --============================================================
--- ExsutClub | UnderMap Farm (Под картой, без вылетов)
+-- ExsutClub | UnderMap Farm (Фикс глубины: 3 стада)
 --============================================================
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
@@ -7,8 +7,8 @@ local LP = Players.LocalPlayer
 
 local CONFIG = {
     AutoFarm = false,
-    Speed = 60, -- Скорость полета
-    HeightBelow = 15, -- Насколько глубоко под карту летим
+    Speed = 40, -- Скорость полета
+    HeightBelow = 3, -- Насколько глубоко под карту летим (3 стада)
 }
 
 local collected = {}
@@ -31,7 +31,7 @@ local function flyToUnderMap(targetPos, duration)
     local hrp = LP.Character and LP.Character:FindFirstChild("HumanoidRootPart")
     if not hrp then return end
     
-    -- Координаты цели: X и Z как у монеты, но Y ниже на 15 стадов
+    -- Координаты цели: X и Z как у монеты, но Y ниже на HeightBelow
     local underMapTarget = Vector3.new(targetPos.X, targetPos.Y - CONFIG.HeightBelow, targetPos.Z)
     local startPos = hrp.Position
     local startTime = tick()
@@ -42,7 +42,7 @@ local function flyToUnderMap(targetPos, duration)
         LP.Character:PivotTo(CFrame.new(startPos:Lerp(underMapTarget, alpha)))
         task.wait()
     end
-    task.wait(0.2) -- Даем время на Touched (подбор монеты)
+    task.wait(0.3) -- Даем время на Touched (подбор монеты)
 end
 
 -- 3. Основной цикл фарма
@@ -123,4 +123,4 @@ farmBtn.MouseButton1Click:Connect(function()
     farmBtn.BackgroundColor3 = CONFIG.AutoFarm and Color3.fromRGB(0, 100, 0) or Color3.fromRGB(40, 40, 40)
 end)
 
-print("UnderMap Farm загружен! Летаем под картой.")
+print("UnderMap Farm (3 стада) загружен!")
