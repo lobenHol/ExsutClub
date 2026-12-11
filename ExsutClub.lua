@@ -1,5 +1,5 @@
 --============================================================
--- ExsutClub V38 | MEGA HUB (Фикс улета от мардера)
+-- ExsutClub V39 | MEGA HUB (Стабильный фарм + Проверка лобби)
 --============================================================
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
@@ -21,7 +21,7 @@ local CONFIG = {
     AntiAFK = true,
     RoleNotifier = true,
     AutoReconnect = true,
-    AntiMurderer = true,
+    AntiMurderer = false, -- Выключено по умолчанию, чтобы не мешать
     BigHitbox = false,
     GunGrabber = false,
     InfiniteJump = false,
@@ -248,7 +248,7 @@ RunService.RenderStepped:Connect(function()
     manualVel.Velocity = dir.Magnitude > 0 and dir.Unit * 50 or Vector3.new(0,0,0)
 end)
 
--- 12. АВТОФАРМ (С защитой от улета)
+-- 12. АВТОФАРМ (Стабильный, без защит от мардера)
 task.spawn(function()
     while true do
         if CONFIG.AutoFarm then
@@ -265,34 +265,6 @@ task.spawn(function()
 
             local hrp = LP.Character and LP.Character:FindFirstChild("HumanoidRootPart")
             if hrp then
-                -- Защита от улета вверх (если Y больше 30, сбрасываем вниз)
-                if hrp.Position.Y > 30 then
-                    hrp.CFrame = CFrame.new(hrp.Position.X, 5, hrp.Position.Z)
-                end
-
-                if CONFIG.AntiMurderer then
-                    local murdererHrp = nil
-                    for _, plr in ipairs(Players:GetPlayers()) do
-                        if plr ~= LP and plr.Character and detectRole(plr) == "Murderer" then
-                            murdererHrp = plr.Character:FindFirstChild("HumanoidRootPart")
-                            break
-                        end
-                    end
-                    if murdererHrp and (murdererHrp.Position - hrp.Position).Magnitude < 30 then
-                        -- Улетаем от убийцы, но не вверх, а горизонтально
-                        local dirAway = (hrp.Position - murdererHrp.Position).Unit
-                        dirAway = Vector3.new(dirAway.X, 0, dirAway.Z).Unit -- Только горизонтально
-                        if not flyVel then
-                            flyVel = Instance.new("BodyVelocity")
-                            flyVel.MaxForce = Vector3.new(math.huge, math.huge, math.huge)
-                            flyVel.Parent = hrp
-                        end
-                        flyVel.Velocity = dirAway * 20 -- Скорость уклонения 20 (не 40)
-                        task.wait(0.1)
-                        continue
-                    end
-                end
-
                 if currentTarget and (not currentTarget.Parent or collected[currentTarget]) then
                     currentTarget = nil
                     if flyVel then flyVel:Destroy(); flyVel = nil end
@@ -430,7 +402,7 @@ Instance.new("UICorner", topBar).CornerRadius = UDim.new(0, 10)
 local title = Instance.new("TextLabel")
 title.Size = UDim2.new(1, -80, 1, 0)
 title.BackgroundTransparency = 1
-title.Text = "❄ EXSUT CLUB | V38"
+title.Text = "❄ EXSUT CLUB | V39"
 title.TextColor3 = Color3.fromRGB(0, 170, 255)
 title.Font = Enum.Font.GothamBlack
 title.TextSize = 18
@@ -529,7 +501,7 @@ createToggle(tabVisual, "🌀 Fly + Noclip", false, function(s) CONFIG.Fly = s e
 createToggle(tabMisc, "🛡️ Режим Бога", false, function(s) CONFIG.GodMode = s end)
 createToggle(tabMisc, "🏃 Speed Hack", false, function(s) CONFIG.SpeedHack = s end)
 createToggle(tabMisc, "🔔 Уведомитель роли", true, function(s) CONFIG.RoleNotifier = s end)
-createToggle(tabMisc, "🛡️ Анти-Мардер (Убегать)", true, function(s) CONFIG.AntiMurderer = s end)
+createToggle(tabMisc, "🛡️ Анти-Мардер (Убегать)", false, function(s) CONFIG.AntiMurderer = s end)
 createToggle(tabMisc, "🔄 Авто-Реконнект", true, function(s) CONFIG.AutoReconnect = s end)
 createToggle(tabMisc, "📦 Большой Хитбокс", false, function(s) CONFIG.BigHitbox = s end)
 createToggle(tabMisc, "🔫 Gun Grabber", false, function(s) CONFIG.GunGrabber = s end)
@@ -599,4 +571,4 @@ addSideBtn("💰 Автофарм", tabFarm)
 addSideBtn("👁️ Визуал", tabVisual)
 addSideBtn("⚙️ Миск", tabMisc)
 
-print("ExsutClub V38 загружен! Фикс улета от мардера.")
+print("ExsutClub V39 загружен! Стабильный фарм восстановлен.")
