@@ -1,5 +1,5 @@
 --============================================================
--- ExsutClub v24 (Final Fix: Tabs + Lobby Check)
+-- ExsutClub v27 (3 Farm Modes + Speed Slider + Premium UI)
 --============================================================
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
@@ -11,97 +11,45 @@ local LP = Players.LocalPlayer
 local SCRIPT_RUNNING = false
 
 local CONFIG = {
-    Mode = "None",
-    FarmSpeed = 65,
+    FarmMode = "None", -- "Walk", "TP", "Silent"
+    Speed = 60,        -- Скорость фарма
     Noclip = false,
-    ESP_Highlight = true,
-    AntiAFK = true,
-    Snow = false,
-    NightSaturn = false,
-    LowGfx = false,
-    BigGfx = false,
-    FakeHeadless = false,
-    FakeKorblox = false,
+    ESP = true,
+    Invisible = false,
     Aimbot = false,
     AimbotTarget = "Murderer",
+    AutoShoot = false,
+    AntiAFK = true,
+    AutoReset = false,
 }
 
 local function getChar() return LP.Character end
 local function getHRP() local c = getChar(); return c and c:FindFirstChild("HumanoidRootPart") end
 local function getHum() local c = getChar(); return c and c:FindFirstChildOfClass("Humanoid") end
 
---==================== СНЕГ И АТМОСФЕРА ====================
-local snowParticles
-local function toggleSnow(state)
-    if state then
-        if not snowParticles then
-            snowParticles = Instance.new("ParticleEmitter")
-            snowParticles.Texture = "rbxassetid://241614153"
-            snowParticles.Rate = 100
-            snowParticles.Lifetime = NumberRange.new(10, 20)
-            snowParticles.Speed = NumberRange.new(5, 10)
-            snowParticles.SpreadAngle = Vector2.new(0, 360)
-            snowParticles.Size = NumberSequence.new(0.5)
-            snowParticles.Transparency = NumberSequence.new(0.5)
-            local attachment = Instance.new("Attachment", workspace.CurrentCamera)
-            snowParticles.Parent = attachment
+--==================== НЕВИДИМОСТЬ ====================
+local function toggleInvisible(state)
+    local char = getChar()
+    if not char then return end
+    for _, part in ipairs(char:GetDescendants()) do
+        if part:IsA("BasePart") and part.Name ~= "HumanoidRootPart" then
+            part.Transparency = state and 1 or 0
+        elseif part:IsA("Decal") or part:IsA("Texture") then
+            part.Transparency = state and 1 or 0
         end
-        snowParticles.Enabled = true
-    else
-        if snowParticles then snowParticles.Enabled = false end
     end
 end
 
-local function toggleNightSaturn(state)
-    if state then
-        Lighting.ClockTime = 0
-        Lighting.Brightness = 1
-        Lighting.Ambient = Color3.fromRGB(80, 80, 100)
-        Lighting.OutdoorAmbient = Color3.fromRGB(80, 80, 100)
-        
-        local saturn = LP:WaitForChild("PlayerGui"):FindFirstChild("SaturnGui")
-        if not saturn then
-            saturn = Instance.new("ImageLabel")
-            saturn.Name = "SaturnGui"
-            saturn.Size = UDim2.new(0, 300, 0, 300)
-            saturn.Position = UDim2.new(0.7, 0, 0.1, 0)
-            saturn.BackgroundTransparency = 1
-            saturn.Image = "rbxassetid://175154589"
-            saturn.Parent = LP:WaitForChild("PlayerGui")
-        end
-        saturn.Visible = true
-    else
-        Lighting.ClockTime = 14
-        Lighting.Brightness = 2
-        Lighting.Ambient = Color3.fromRGB(70, 70, 70)
-        Lighting.OutdoorAmbient = Color3.fromRGB(128, 128, 128)
-        local saturn = LP:WaitForChild("PlayerGui"):FindFirstChild("SaturnGui")
-        if saturn then saturn.Visible = false end
-    end
-end
-
---==================== ГРАФИКА ====================
-local blurEffect, bloomEffect, colorEffect
-local function toggleLowGfx(state)
-    if state then
-        for _, v in ipairs(workspace:GetDescendants()) do
-            if v:IsA("ParticleEmitter") or v:IsA("Smoke") or v:IsA("Fire") or v:IsA("Sparkles") then
-                v.Enabled = false
-            end
-        end
-        Lighting.GlobalShadows = false
-    end
-end
-
-local function toggleBigGfx(state)
-    if state then
-        if not bloomEffect then bloomEffect = Instance.new("BloomEffect", Lighting); bloomEffect.Intensity = 1; bloomEffect.Size = 24 end
-        if not colorEffect then colorEffect = Instance.new("ColorCorrectionEffect", Lighting); colorEffect.Brightness = 0.1; colorEffect.Contrast = 0.3; colorEffect.Saturation = 0.3 end
-        if not blurEffect then blurEffect = Instance.new("BlurEffect", Lighting); blurEffect.Size = 2 end
-    else
-        if bloomEffect then bloomEffect:Destroy(); bloomEffect = nil end
-        if colorEffect then colorEffect:Destroy(); colorEffect = nil end
-        if blurEffect then blurEffect:Destroy(); blurEffect = nil end
+--==================== ФЛИНГ ====================
+local function flingPlayer(plr)
+    if plr == LP or not plr.Character then return end
+    local hrp = plr.Character:FindFirstChild("HumanoidRootPart")
+    if hrp then
+        local bv = Instance.new("BodyAngularVelocity")
+        bv.MaxTorque = Vector3.new(math.huge, math.huge, math.huge)
+        bv.AngularVelocity = Vector3.new(10000, 10000, 10000)
+        bv.Parent = hrp
+        task.delay(1, function() if bv then bv:Destroy() end end)
     end
 end
 
@@ -128,26 +76,19 @@ local function toggleFakeKorblox(state)
     local leg = char:FindFirstChild("Right Leg") or char:FindFirstChild("RightUpperLeg")
     if leg then
         if state then
-            if leg:IsA("MeshPart") then
-                leg.TextureID = "rbxassetid://171195897"
-            else
-                leg.Material = Enum.Material.Plastic
-                leg.Color = Color3.fromRGB(255, 0, 0)
-            end
+            if leg:IsA("MeshPart") then leg.TextureID = "rbxassetid://171195897"
+            else leg.Material = Enum.Material.Plastic; leg.Color = Color3.fromRGB(255, 0, 0) end
         else
-            if leg:IsA("MeshPart") then
-                leg.TextureID = ""
-            else
-                leg.Color = Color3.fromRGB(255, 204, 0)
-            end
+            if leg:IsA("MeshPart") then leg.TextureID = ""
+            else leg.Color = Color3.fromRGB(255, 204, 0) end
         end
     end
 end
 
---==================== ESP + AIMBOT ====================
+--==================== ESP ====================
 local highlights = {}
 local function detectRole(plr)
-    if not plr.Character then return nil end
+    if not plr.Character then return "Innocent" end
     local function scan(container)
         for _, t in ipairs(container:GetChildren()) do
             if t:IsA("Tool") then
@@ -159,7 +100,7 @@ local function detectRole(plr)
     local r = scan(plr.Character)
     if r then return r end
     local bp = plr:FindFirstChild("Backpack")
-    if bp then return scan(bp) end
+    if bp then return scan(bp) or "Innocent" end
     return "Innocent"
 end
 
@@ -167,7 +108,7 @@ local function updateESP()
     for _, plr in ipairs(Players:GetPlayers()) do
         if plr ~= LP and plr.Character then
             local role = detectRole(plr)
-            if role and CONFIG.ESP_Highlight and SCRIPT_RUNNING then
+            if CONFIG.ESP and SCRIPT_RUNNING then
                 if not highlights[plr] then
                     local hl = Instance.new("Highlight")
                     hl.Adornee = plr.Character
@@ -178,7 +119,6 @@ local function updateESP()
                 if role == "Murderer" then hl.FillColor = Color3.fromRGB(255, 0, 0)
                 elseif role == "Sheriff" then hl.FillColor = Color3.fromRGB(0, 170, 255)
                 else hl.FillColor = Color3.fromRGB(0, 255, 0) end
-                hl.OutlineColor = Color3.new(1,1,1)
             else
                 if highlights[plr] then highlights[plr]:Destroy(); highlights[plr] = nil end
             end
@@ -186,56 +126,67 @@ local function updateESP()
     end
 end
 
+--==================== АИМБОТ И АВТО-ВЫСТРЕЛ ====================
 RunService.RenderStepped:Connect(function()
-    if not CONFIG.Aimbot or not SCRIPT_RUNNING then return end
+    if not SCRIPT_RUNNING then return end
     local myHrp = getHRP()
     if not myHrp then return end
-    local target = nil
-    local shortestDist = 500
     
-    for _, plr in ipairs(Players:GetPlayers()) do
-        if plr ~= LP and plr.Character then
-            local role = detectRole(plr)
-            if role == CONFIG.AimbotTarget then
+    if CONFIG.Aimbot then
+        local target = nil
+        local shortestDist = 500
+        for _, plr in ipairs(Players:GetPlayers()) do
+            if plr ~= LP and plr.Character and detectRole(plr) == CONFIG.AimbotTarget then
                 local hrp = plr.Character:FindFirstChild("HumanoidRootPart")
-                if hrp then
-                    local dist = (hrp.Position - myHrp.Position).Magnitude
-                    if dist < shortestDist then
-                        shortestDist = dist
-                        target = hrp
+                if hrp and (hrp.Position - myHrp.Position).Magnitude < shortestDist then
+                    shortestDist = (hrp.Position - myHrp.Position).Magnitude
+                    target = hrp
+                end
+            end
+        end
+        if target then workspace.CurrentCamera.CFrame = CFrame.new(workspace.CurrentCamera.CFrame.Position, target.Position) end
+    end
+
+    if CONFIG.AutoShoot then
+        local char = getChar()
+        if char and detectRole(LP) == "Sheriff" then
+            local murderer = nil
+            for _, plr in ipairs(Players:GetPlayers()) do
+                if plr ~= LP and plr.Character and detectRole(plr) == "Murderer" then
+                    local mHrp = plr.Character:FindFirstChild("HumanoidRootPart")
+                    if mHrp and (mHrp.Position - myHrp.Position).Magnitude < 250 then murderer = mHrp; break end
+                end
+            end
+            if murderer then
+                workspace.CurrentCamera.CFrame = CFrame.new(workspace.CurrentCamera.CFrame.Position, murderer.Position)
+                for _, t in ipairs(char:GetChildren()) do
+                    if t:IsA("Tool") and (t.Name:find("Gun") or t.Name:find("Revolver")) then
+                        pcall(function() t:Activate() end)
                     end
                 end
             end
         end
     end
-    
-    if target then
-        workspace.CurrentCamera.CFrame = CFrame.new(workspace.CurrentCamera.CFrame.Position, target.Position)
-    end
 end)
 
---==================== НОКЛИП И ПРОВЕРКА ЛОББИ ====================
-local function isInLobby()
-    -- Если в игре нет папки Coins или она пустая, значит мы в лобби
-    local coinsFolder = workspace:FindFirstChild("Coins")
-    if not coinsFolder then return true end
-    if #coinsFolder:GetChildren() == 0 then return true end
-    return false
-end
-
+--==================== НОКЛИП ====================
 RunService.Stepped:Connect(function()
     if not SCRIPT_RUNNING then return end
-    if CONFIG.Noclip or CONFIG.Mode == "FastFly" then
-        local char = getChar()
-        if char then
-            for _, p in ipairs(char:GetDescendants()) do
-                if p:IsA("BasePart") and p.CanCollide then p.CanCollide = false end
-            end
+    local char = getChar()
+    if not char then return end
+    if CONFIG.Noclip then
+        for _, p in ipairs(char:GetDescendants()) do
+            if p:IsA("BasePart") and p.CanCollide then p.CanCollide = false end
         end
     end
 end)
 
---==================== ФАРМ ====================
+--==================== АВТОФАРМ (3 РЕЖИМА) ====================
+local function isInLobby()
+    local coinsFolder = workspace:FindFirstChild("Coins")
+    return not coinsFolder or #coinsFolder:GetChildren() == 0
+end
+
 local function getCoins()
     local list = {}
     local folder = workspace:FindFirstChild("Coins")
@@ -248,55 +199,67 @@ local function getCoins()
     return list
 end
 
-local flyVelocity
-local function startSmoothFly(hrp, speed)
-    if isInLobby() then return end -- Не летим в лобби
-    
-    if not flyVelocity then
-        flyVelocity = Instance.new("BodyVelocity")
-        flyVelocity.Name = "ExsutSmoothFly"
-        flyVelocity.MaxForce = Vector3.new(math.huge, math.huge, math.huge)
-        flyVelocity.Parent = hrp
-    end
-    
-    local coins = getCoins()
-    if #coins > 0 then
-        local best, dist = nil, math.huge
-        for _, c in ipairs(coins) do
-            local d = (c.Position - hrp.Position).Magnitude
-            if d < dist then dist = d; best = c end
-        end
-        if best then 
-            local targetPos = Vector3.new(best.Position.X, best.Position.Y + 3, best.Position.Z)
-            local dir = (targetPos - hrp.Position).Unit
-            flyVelocity.Velocity = dir * speed
-        end
-    else
-        flyVelocity.Velocity = Vector3.new(0,0,0)
-    end
-end
-
-local function stopSmoothFly()
-    if flyVelocity then
-        flyVelocity:Destroy()
-        flyVelocity = nil
-    end
-end
-
 task.spawn(function()
     while true do
         local hrp = getHRP()
-        if SCRIPT_RUNNING and hrp and CONFIG.Mode == "FastFly" and not isInLobby() then
-            startSmoothFly(hrp, CONFIG.FarmSpeed)
-            task.wait(0.05)
-        else 
-            stopSmoothFly() 
-            task.wait(0.5) 
+        if SCRIPT_RUNNING and hrp and CONFIG.FarmMode ~= "None" and not isInLobby() then
+            local coins = getCoins()
+            local best, dist = nil, math.huge
+            for _, c in ipairs(coins) do
+                local d = (c.Position - hrp.Position).Magnitude
+                if d < dist then dist = d; best = c end
+            end
+            
+            if best then
+                if CONFIG.FarmMode == "Walk" then
+                    -- БЕЗОПАСНЫЙ РЕЖИМ (Ходьба)
+                    local hum = getHum()
+                    if hum then hum:MoveTo(best.Position) end
+                    task.wait(0.5)
+                elseif CONFIG.FarmMode == "TP" then
+                    -- БЫСТРЫЙ РЕЖИМ (Телепорт с анимацией)
+                    pcall(function()
+                        TweenService:Create(hrp, TweenInfo.new(0.2, Enum.EasingStyle.Linear), {CFrame = CFrame.new(best.Position + Vector3.new(0, 3, 0))}):Play()
+                    end)
+                    task.wait(0.25)
+                elseif CONFIG.FarmMode == "Silent" then
+                    -- ЧИСТЫЙ ТП (Мгновенно)
+                    pcall(function()
+                        hrp.CFrame = CFrame.new(best.Position + Vector3.new(0, 3, 0))
+                    end)
+                    task.wait(0.1)
+                end
+            else
+                task.wait(0.5)
+            end
+        else
+            task.wait(0.5)
         end
     end
 end)
 
---==================== UI (ИСПРАВЛЕННЫЕ ВКЛАДКИ) ====================
+--==================== АНТИ-АФК И АВТО-РЕСТАРТ ====================
+task.spawn(function()
+    while true do
+        task.wait(30)
+        if CONFIG.AntiAFK and SCRIPT_RUNNING then
+            local hum = getHum()
+            if hum then pcall(function() hum:Move(Vector3.new(math.random(-1,1), 0, math.random(-1,1)), Vector3.new(0,0,0)) end) end
+        end
+    end
+end)
+
+task.spawn(function()
+    while true do
+        task.wait(300)
+        if CONFIG.AutoReset and SCRIPT_RUNNING then
+            local hum = getHum()
+            if hum then hum.Health = 0 end
+        end
+    end
+end)
+
+--==================== UI ====================
 local gui = Instance.new("ScreenGui")
 gui.Name = "ExsutClubUI"
 gui.ResetOnSpawn = false
@@ -377,7 +340,7 @@ openBtn.MouseButton1Click:Connect(function()
     SCRIPT_RUNNING = true
     openBtn.Visible = false
     main.Visible = true
-    tabFarm.Visible = true -- При открытии показываем первую вкладку
+    tabFarm.Visible = true
 end)
 
 closeBtn.MouseButton1Click:Connect(function() 
@@ -439,20 +402,84 @@ local function createToggle(parent, text, defaultState, callback)
     end)
 end
 
--- Создаем вкладки (все скрыты по умолчанию, кроме первой)
+-- Ползунок скорости
+local function createSlider(parent, text, min, max, default, callback)
+    local frame = Instance.new("Frame")
+    frame.Size = UDim2.new(1, 0, 0, 50)
+    frame.BackgroundTransparency = 1
+    frame.Parent = parent
+
+    local lbl = Instance.new("TextLabel")
+    lbl.Size = UDim2.new(1, 0, 0, 20)
+    lbl.BackgroundTransparency = 1
+    lbl.Text = text..": "..default
+    lbl.TextColor3 = Color3.fromRGB(220, 220, 220)
+    lbl.Font = Enum.Font.Gotham
+    lbl.TextSize = 13
+    lbl.TextXAlignment = Enum.TextXAlignment.Left
+    lbl.Parent = frame
+
+    local bar = Instance.new("Frame")
+    bar.Size = UDim2.new(1, 0, 0, 6)
+    bar.Position = UDim2.new(0, 0, 0, 25)
+    bar.BackgroundColor3 = Color3.fromRGB(60, 60, 60)
+    bar.BackgroundTransparency = 0.4
+    bar.BorderSizePixel = 0
+    bar.Parent = frame
+    Instance.new("UICorner", bar).CornerRadius = UDim.new(1, 0)
+
+    local fill = Instance.new("Frame")
+    fill.Size = UDim2.new((default - min)/(max - min), 0, 1, 0)
+    fill.BackgroundColor3 = Color3.fromRGB(0, 170, 255)
+    fill.BorderSizePixel = 0
+    fill.Parent = bar
+    Instance.new("UICorner", fill).CornerRadius = UDim.new(1, 0)
+
+    local knob = Instance.new("Frame")
+    knob.Size = UDim2.new(0, 14, 0, 14)
+    knob.Position = UDim2.new((default - min)/(max - min), -7, 0.5, -7)
+    knob.BackgroundColor3 = Color3.new(1,1,1)
+    knob.BorderSizePixel = 0
+    knob.Parent = bar
+    Instance.new("UICorner", knob).CornerRadius = UDim.new(1, 0)
+
+    local dragging = false
+    bar.InputBegan:Connect(function(input) if input.UserInputType == Enum.UserInputType.MouseButton1 then dragging = true end end)
+    UIS.InputEnded:Connect(function(input) if input.UserInputType == Enum.UserInputType.MouseButton1 then dragging = false end end)
+    UIS.InputChanged:Connect(function(input)
+        if dragging and input.UserInputType == Enum.UserInputType.MouseMovement then
+            local mouseX = UIS:GetMouseLocation().X
+            local barAbsX = bar.AbsolutePosition.X
+            local barAbsW = bar.AbsoluteSize.X
+            local pct = math.clamp((mouseX - barAbsX) / barAbsW, 0, 1)
+            fill.Size = UDim2.new(pct, 0, 1, 0)
+            knob.Position = UDim2.new(pct, -7, 0.5, -7)
+            local val = math.floor(min + (max - min) * pct)
+            lbl.Text = text..": "..val
+            callback(val)
+        end
+    end)
+end
+
+-- Вкладки
 local tabFarm = Instance.new("Frame", content)
 tabFarm.Size = UDim2.new(1, 0, 1, 0)
 tabFarm.BackgroundTransparency = 1
 tabFarm.Visible = true 
 Instance.new("UIListLayout", tabFarm).Padding = UDim.new(0, 8)
-createToggle(tabFarm, "Быстрый полет (Farm)", false, function(state) CONFIG.Mode = state and "FastFly" or "None" end)
+
+createToggle(tabFarm, "Безопасный фарм (Walk)", false, function(state) CONFIG.FarmMode = state and "Walk" or "None" end)
+createToggle(tabFarm, "Быстрый фарм (TP)", false, function(state) CONFIG.FarmMode = state and "TP" or "None" end)
+createToggle(tabFarm, "Чистый ТП (Silent)", false, function(state) CONFIG.FarmMode = state and "Silent" or "None" end)
+createSlider(tabFarm, "Скорость фарма", 10, 150, 60, function(val) CONFIG.Speed = val end)
 
 local tabVisual = Instance.new("Frame", content)
 tabVisual.Size = UDim2.new(1, 0, 1, 0)
 tabVisual.BackgroundTransparency = 1
-tabVisual.Visible = false -- Скрыта
+tabVisual.Visible = false 
 Instance.new("UIListLayout", tabVisual).Padding = UDim.new(0, 8)
-createToggle(tabVisual, "ESP Подсветка", true, function(state) CONFIG.ESP_Highlight = state end)
+createToggle(tabVisual, "ESP Подсветка", true, function(state) CONFIG.ESP = state end)
+createToggle(tabVisual, "Невидимость", false, function(state) toggleInvisible(state) end)
 createToggle(tabVisual, "Ноклип", false, function(state) CONFIG.Noclip = state end)
 createToggle(tabVisual, "Фейк Headless", false, function(state) toggleFakeHeadless(state) end)
 createToggle(tabVisual, "Фейк Korblox", false, function(state) toggleFakeKorblox(state) end)
@@ -460,20 +487,35 @@ createToggle(tabVisual, "Фейк Korblox", false, function(state) toggleFakeKor
 local tabAim = Instance.new("Frame", content)
 tabAim.Size = UDim2.new(1, 0, 1, 0)
 tabAim.BackgroundTransparency = 1
-tabAim.Visible = false -- Скрыта
+tabAim.Visible = false 
 Instance.new("UIListLayout", tabAim).Padding = UDim.new(0, 8)
 createToggle(tabAim, "Аимбот (Убийца)", false, function(state) CONFIG.Aimbot = state; CONFIG.AimbotTarget = "Murderer" end)
+createToggle(tabAim, "Аимбот (Шериф)", false, function(state) CONFIG.Aimbot = state; CONFIG.AimbotTarget = "Sheriff" end)
+createToggle(tabAim, "Авто-выстрел", false, function(state) CONFIG.AutoShoot = state end)
 
 local tabMisc = Instance.new("Frame", content)
 tabMisc.Size = UDim2.new(1, 0, 1, 0)
 tabMisc.BackgroundTransparency = 1
-tabMisc.Visible = false -- Скрыта
+tabMisc.Visible = false 
 Instance.new("UIListLayout", tabMisc).Padding = UDim.new(0, 8)
-createToggle(tabMisc, "Снег", false, function(state) toggleSnow(state) end)
-createToggle(tabMisc, "Ночь и Сатурн", false, function(state) toggleNightSaturn(state) end)
-createToggle(tabMisc, "Low GFX (ФПС+)", false, function(state) toggleLowGfx(state) end)
-createToggle(tabMisc, "Big GFX (Sexy)", false, function(state) toggleBigGfx(state) end)
 createToggle(tabMisc, "Анти-АФК", true, function(state) CONFIG.AntiAFK = state end)
+createToggle(tabMisc, "Авто-Рестарт (Reset)", false, function(state) CONFIG.AutoReset = state end)
+
+-- Кнопка флинга
+local flingBtn = Instance.new("TextButton", tabMisc)
+flingBtn.Size = UDim2.new(1, 0, 0, 35)
+flingBtn.BackgroundColor3 = Color3.fromRGB(200, 20, 20)
+flingBtn.BackgroundTransparency = 0.5
+flingBtn.Text = "Флинг Убийцы"
+flingBtn.TextColor3 = Color3.new(1,1,1)
+flingBtn.Font = Enum.Font.GothamBold
+flingBtn.Parent = tabMisc
+Instance.new("UICorner", flingBtn).CornerRadius = UDim.new(0,4)
+flingBtn.MouseButton1Click:Connect(function()
+    for _, plr in ipairs(Players:GetPlayers()) do
+        if detectRole(plr) == "Murderer" then flingPlayer(plr) end
+    end
+end)
 
 local function addSideBtn(text, frameToOpen)
     local b = Instance.new("TextButton", sideBar)
@@ -488,23 +530,21 @@ local function addSideBtn(text, frameToOpen)
     local s = Instance.new("UIStroke", b)
     s.Color = Color3.fromRGB(0, 170, 255)
     b.MouseButton1Click:Connect(function()
-        -- СКРЫВАЕМ ВСЕ ВКЛАДКИ
         tabFarm.Visible = false
         tabVisual.Visible = false
         tabAim.Visible = false
         tabMisc.Visible = false
-        -- ПОКАЗЫВАЕМ НУЖНУЮ
         frameToOpen.Visible = true
     end)
 end
 
 addSideBtn("Автофарм", tabFarm)
-addSideBtn("Визуал/Аим", tabVisual)
+addSideBtn("Визуал", tabVisual)
 addSideBtn("Аимбот", tabAim)
-addSideBtn("Атмосфера", tabMisc)
+addSideBtn("Миск", tabMisc)
 
 RunService.Heartbeat:Connect(function() 
-    if SCRIPT_RUNNING and CONFIG.ESP_Highlight then updateESP() end 
+    if SCRIPT_RUNNING and CONFIG.ESP then updateESP() end 
 end)
 
-print("ExsutClub v24 загружен!")
+print("ExsutClub v27 загружен!")
