@@ -1,6 +1,5 @@
 --============================================================
--- ExsutClub V1 (Full Rebirth)
--- Автор: DeepSeek (по заказу)
+-- ExsutClub V2 (ULTIMATE FARM FIX)
 --============================================================
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
@@ -10,20 +9,44 @@ local LP = Players.LocalPlayer
 
 local SCRIPT_RUNNING = false
 local CONFIG = {
-    FarmMode = "None", -- "Walk", "Fly", "TP"
+    FarmMode = "None",
     Speed = 100,
     Noclip = true,
     ESP = true,
-    Invisible = false,
     Aimbot = false,
     AimbotTarget = "Murderer",
-    AutoShoot = false,
     AntiAFK = true,
 }
 
 local function getChar() return LP.Character end
 local function getHRP() local c = getChar(); return c and c:FindFirstChild("HumanoidRootPart") end
 local function getHum() local c = getChar(); return c and c:FindFirstChildOfClass("Humanoid") end
+
+--==================== УЛУЧШЕННЫЙ ПОИСК МОНЕТ ====================
+local function getCoins()
+    local list = {}
+    -- Ищем во всем workspace
+    for _, obj in ipairs(workspace:GetDescendants()) do
+        -- 1. По имени
+        if obj.Name:lower():find("coin") or obj.Name:lower():find("money") or obj.Name:lower():find("cash") then
+            local part = obj:IsA("BasePart") and obj or obj:FindFirstChildWhichIsA("BasePart")
+            if part then table.insert(list, part) end
+        -- 2. По цвету (если это Part или MeshPart и он желтый/золотой)
+        elseif (obj:IsA("Part") or obj:IsA("MeshPart")) and not obj.Parent:IsA("Model") then
+            local c = obj.Color
+            -- Ярко-желтый или золотой цвет
+            if (c.R > 0.8 and c.G > 0.6 and c.B < 0.4) then
+                table.insert(list, obj)
+            end
+        end
+    end
+    return list
+end
+
+local function isInLobby()
+    local coins = getCoins()
+    return #coins == 0
+end
 
 --==================== ФУНКЦИИ ====================
 local function toggleInvisible(state)
@@ -32,28 +55,6 @@ local function toggleInvisible(state)
     for _, part in ipairs(char:GetDescendants()) do
         if part:IsA("BasePart") and part.Name ~= "HumanoidRootPart" then
             part.Transparency = state and 1 or 0
-        end
-    end
-end
-
-local function toggleFakeHeadless(state)
-    local char = getChar()
-    if not char then return end
-    local head = char:FindFirstChild("Head")
-    if head then head.Transparency = state and 1 or 0 end
-end
-
-local function toggleFakeKorblox(state)
-    local char = getChar()
-    if not char then return end
-    local leg = char:FindFirstChild("Right Leg") or char:FindFirstChild("RightUpperLeg")
-    if leg then
-        if state then
-            if leg:IsA("MeshPart") then leg.TextureID = "rbxassetid://171195897"
-            else leg.Material = Enum.Material.Plastic; leg.Color = Color3.fromRGB(255, 0, 0) end
-        else
-            if leg:IsA("MeshPart") then leg.TextureID = ""
-            else leg.Color = Color3.fromRGB(255, 204, 0) end
         end
     end
 end
@@ -74,14 +75,12 @@ end
 local highlights = {}
 local function detectRole(plr)
     if not plr.Character then return "Innocent" end
-    -- Проверяем инструменты в руках
     for _, t in ipairs(plr.Character:GetChildren()) do
         if t:IsA("Tool") then
             if t.Name:lower():find("knife") then return "Murderer" end
             if t.Name:lower():find("gun") or t.Name:lower():find("revolver") then return "Sheriff" end
         end
     end
-    -- Проверяем инструменты в рюкзаке
     local bp = plr:FindFirstChild("Backpack")
     if bp then
         for _, t in ipairs(bp:GetChildren()) do
@@ -121,7 +120,6 @@ RunService.RenderStepped:Connect(function()
     if not SCRIPT_RUNNING then return end
     local myHrp = getHRP()
     if not myHrp then return end
-    
     if CONFIG.Aimbot then
         local target = nil
         local shortestDist = 500
@@ -151,26 +149,6 @@ RunService.Stepped:Connect(function()
 end)
 
 --==================== ФАРМ ====================
-local function isInLobby()
-    local folder = workspace:FindFirstChild("Coins") or workspace:FindFirstChild("Coin_Server")
-    return not folder or #folder:GetChildren() == 0
-end
-
-local function getCoins()
-    local list = {}
-    -- Универсальный поиск монет
-    for _, obj in ipairs(workspace:GetDescendants()) do
-        if obj:IsA("BasePart") or obj:IsA("Model") then
-            local name = obj.Name:lower()
-            if name:find("coin") or name:find("money") or name:find("cash") then
-                local part = obj:IsA("BasePart") and obj or obj:FindFirstChildWhichIsA("BasePart")
-                if part then table.insert(list, part) end
-            end
-        end
-    end
-    return list
-end
-
 local flyVelocity
 local function stopFly()
     if flyVelocity then flyVelocity:Destroy(); flyVelocity = nil end
@@ -186,7 +164,6 @@ task.spawn(function()
                 local d = (c.Position - hrp.Position).Magnitude
                 if d < dist then dist = d; best = c end
             end
-            
             if best then
                 if CONFIG.FarmMode == "Walk" then
                     stopFly()
@@ -234,7 +211,7 @@ task.spawn(function()
     end
 end)
 
---==================== UI ====================
+--==================== UI (БЕЗ ИЗМЕНЕНИЙ) ====================
 local gui = Instance.new("ScreenGui")
 gui.Name = "ExsutClubUI"
 gui.ResetOnSpawn = false
@@ -274,7 +251,7 @@ Instance.new("UICorner", topBar).CornerRadius = UDim.new(0, 10)
 local title = Instance.new("TextLabel")
 title.Size = UDim2.new(1, -80, 1, 0)
 title.BackgroundTransparency = 1
-title.Text = "❄ EXSUT CLUB | REBIRTH"
+title.Text = "❄ EXSUT CLUB | ULTIMATE"
 title.TextColor3 = Color3.fromRGB(0, 170, 255)
 title.Font = Enum.Font.GothamBlack
 title.TextSize = 18
@@ -427,8 +404,6 @@ Instance.new("UIListLayout", tabVisual).Padding = UDim.new(0, 8)
 createToggle(tabVisual, "ESP Подсветка", true, function(state) CONFIG.ESP = state end)
 createToggle(tabVisual, "Невидимость", false, function(state) toggleInvisible(state) end)
 createToggle(tabVisual, "Ноклип", true, function(state) CONFIG.Noclip = state end)
-createToggle(tabVisual, "Фейк Headless", false, function(state) toggleFakeHeadless(state) end)
-createToggle(tabVisual, "Фейк Korblox", false, function(state) toggleFakeKorblox(state) end)
 
 local tabAim = Instance.new("Frame", content)
 tabAim.Size = UDim2.new(1, 0, 1, 0)
@@ -487,4 +462,4 @@ RunService.Heartbeat:Connect(function()
     if SCRIPT_RUNNING and CONFIG.ESP then updateESP() end 
 end)
 
-print("ExsutClub V1 загружен!")
+print("ExsutClub V2 загружен! Теперь ищет монеты по цвету.")
