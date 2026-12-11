@@ -1,5 +1,5 @@
 --============================================================
--- ExsutClub v16 (Fixed Splash Timer + Telegram + Mini Btn)
+-- ExsutClub v17 (Big Start Button + Working Menu)
 --============================================================
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
@@ -7,6 +7,9 @@ local UIS = game:GetService("UserInputService")
 local TweenService = game:GetService("TweenService")
 local Lighting = game:GetService("Lighting")
 local LP = Players.LocalPlayer
+
+-- Глобальная переменная для запуска
+local SCRIPT_RUNNING = false
 
 local CONFIG = {
     Mode = "None",
@@ -165,7 +168,7 @@ local function updateESP()
     for _, plr in ipairs(Players:GetPlayers()) do
         if plr ~= LP and plr.Character then
             local role = detectRole(plr)
-            if role and CONFIG.ESP_Highlight then
+            if role and CONFIG.ESP_Highlight and SCRIPT_RUNNING then
                 if not highlights[plr] then
                     local hl = Instance.new("Highlight")
                     hl.Adornee = plr.Character
@@ -185,7 +188,7 @@ local function updateESP()
 end
 
 RunService.RenderStepped:Connect(function()
-    if not CONFIG.Aimbot then return end
+    if not CONFIG.Aimbot or not SCRIPT_RUNNING then return end
     local myHrp = getHRP()
     if not myHrp then return end
     local target = nil
@@ -214,6 +217,7 @@ end)
 
 --==================== НОКЛИП ====================
 RunService.Stepped:Connect(function()
+    if not SCRIPT_RUNNING then return end
     if CONFIG.Noclip or CONFIG.Mode == "FastFly" then
         local char = getChar()
         if char then
@@ -224,7 +228,7 @@ RunService.Stepped:Connect(function()
     end
 end)
 
---==================== ИСПРАВЛЕННЫЙ ФАРМ ====================
+--==================== ФАРМ ====================
 local function getCoins()
     local list = {}
     for _, obj in ipairs(workspace:GetDescendants()) do
@@ -271,7 +275,7 @@ end
 task.spawn(function()
     while true do
         local hrp = getHRP()
-        if hrp and CONFIG.Mode ~= "None" then
+        if SCRIPT_RUNNING and hrp and CONFIG.Mode ~= "None" then
             local coins = getCoins()
             local best, dist = nil, math.huge
             for _, c in ipairs(coins) do
@@ -302,7 +306,7 @@ task.spawn(function()
     end
 end)
 
---==================== UI (СПЛЕШ И МЕНЮ) ====================
+--==================== UI ====================
 local gui = Instance.new("ScreenGui")
 gui.Name = "ExsutClubUI"
 gui.ResetOnSpawn = false
@@ -310,51 +314,22 @@ gui.IgnoreGuiInset = true
 gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 gui.Parent = LP:WaitForChild("PlayerGui")
 
--- 1. ЗАСТАВКА
-local splash = Instance.new("Frame", gui)
-splash.Size = UDim2.new(1, 0, 1, 0)
-splash.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
-splash.BorderSizePixel = 0
-splash.ZIndex = 10
+-- 1. КНОПКА ЗАПУСКА (По центру сверху)
+local startBtn = Instance.new("TextButton")
+startBtn.Size = UDim2.new(0, 250, 0, 50)
+startBtn.Position = UDim2.new(0.5, -125, 0, 20)
+startBtn.BackgroundColor3 = Color3.fromRGB(200, 0, 0)
+startBtn.Text = "▶ ЗАПУСТИТЬ СКРИПТ"
+startBtn.TextColor3 = Color3.new(1,1,1)
+startBtn.Font = Enum.Font.GothamBlack
+startBtn.TextSize = 18
+startBtn.Parent = gui
+Instance.new("UICorner", startBtn).CornerRadius = UDim.new(0, 8)
+local sStroke = Instance.new("UIStroke", startBtn)
+sStroke.Color = Color3.fromRGB(255, 255, 255)
+sStroke.Thickness = 2
 
-local splashTitle = Instance.new("TextLabel", splash)
-splashTitle.Size = UDim2.new(1, 0, 0, 100)
-splashTitle.Position = UDim2.new(0, 0, 0.35, 0)
-splashTitle.BackgroundTransparency = 1
-splashTitle.Text = "ExsutClub"
-splashTitle.TextColor3 = Color3.fromRGB(0, 170, 255)
-splashTitle.Font = Enum.Font.GothamBlack
-splashTitle.TextSize = 50
-splashTitle.ZIndex = 11
-
-local tgBtn = Instance.new("TextButton", splash)
-tgBtn.Size = UDim2.new(0, 250, 0, 50)
-tgBtn.Position = UDim2.new(0.5, -125, 0.55, 0)
-tgBtn.BackgroundColor3 = Color3.fromRGB(0, 170, 255)
-tgBtn.Text = "Подписаться на Telegram"
-tgBtn.TextColor3 = Color3.new(1,1,1)
-tgBtn.Font = Enum.Font.GothamBold
-tgBtn.TextSize = 16
-tgBtn.ZIndex = 11
-Instance.new("UICorner", tgBtn).CornerRadius = UDim.new(0, 8)
-
--- Закрытие заставки (автоматически через 3 секунды)
-task.spawn(function()
-    task.wait(3)
-    if splash and splash.Parent then
-        splash.Visible = false
-        main.Visible = true
-    end
-end)
-
--- Кнопка Telegram закрывает заставку сразу
-tgBtn.MouseButton1Click:Connect(function()
-    pcall(function() setclipboard("https://t.me/ExsutClub") end)
-    splash.Visible = false
-    main.Visible = true
-end)
-
--- 2. ОСНОВНОЕ МЕНЮ
+-- 2. ОСНОВНОЕ МЕНЮ (Скрыто изначально)
 local main = Instance.new("Frame")
 main.Size = UDim2.new(0, 500, 0, 400)
 main.Position = UDim2.new(0.5, -250, 0.5, -200)
@@ -408,10 +383,10 @@ closeBtn.Font = Enum.Font.GothamBold
 closeBtn.Parent = topBar
 Instance.new("UICorner", closeBtn).CornerRadius = UDim.new(0, 6)
 
--- Мини-кнопка (по центру сверху)
+-- Мини-кнопка (появляется после закрытия)
 local miniBtn = Instance.new("TextButton")
 miniBtn.Size = UDim2.new(0, 120, 0, 35)
-miniBtn.Position = UDim2.new(0.5, -60, 0, 10) 
+miniBtn.Position = UDim2.new(0.5, -60, 0, 20) 
 miniBtn.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
 miniBtn.Text = "❄ ExsutClub"
 miniBtn.TextColor3 = Color3.fromRGB(255,255,255)
@@ -425,6 +400,13 @@ Instance.new("UICorner", miniBtn).CornerRadius = UDim.new(0, 6)
 local miniStroke = Instance.new("UIStroke", miniBtn)
 miniStroke.Color = Color3.fromRGB(0, 170, 255)
 miniStroke.Thickness = 2
+
+-- Логика кнопки запуска
+startBtn.MouseButton1Click:Connect(function()
+    SCRIPT_RUNNING = true
+    startBtn.Visible = false
+    main.Visible = true
+end)
 
 closeBtn.MouseButton1Click:Connect(function() 
     main.Visible = false 
@@ -523,12 +505,13 @@ createToggle(tabMisc, "Low GFX (ФПС+)", false, function(state) CONFIG.LowGfx 
 createToggle(tabMisc, "Big GFX (Sexy)", false, function(state) CONFIG.BigGfx = state; toggleBigGfx(state) end)
 createToggle(tabMisc, "Анти-АФК", true, function(state) CONFIG.AntiAFK = state end)
 
+-- ТГ внизу меню
 local tgFooter = Instance.new("TextButton", main)
 tgFooter.Size = UDim2.new(1, 0, 0, 25)
 tgFooter.Position = UDim2.new(0, 0, 1, -25)
 tgFooter.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
 tgFooter.BackgroundTransparency = 0.5
-tgFooter.Text = "Наш Telegram: https://t.me/ExsutClub"
+tgFooter.Text = "Наш Telegram: https://t.me/ExsutClub | Подпишись!"
 tgFooter.TextColor3 = Color3.fromRGB(0, 170, 255)
 tgFooter.Font = Enum.Font.GothamBold
 tgFooter.TextSize = 12
@@ -560,6 +543,8 @@ addSideBtn("Автофарм", tabFarm)
 addSideBtn("Визуал/Аим", tabVisual)
 addSideBtn("Атмосфера", tabMisc)
 
-RunService.Heartbeat:Connect(function() if CONFIG.ESP_Highlight then updateESP() end end)
+RunService.Heartbeat:Connect(function() 
+    if SCRIPT_RUNNING and CONFIG.ESP_Highlight then updateESP() end 
+end)
 
-print("ExsutClub v16 загружен!")
+print("ExsutClub v17 загружен! Ищи красную кнопку сверху.")
