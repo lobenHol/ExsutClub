@@ -1,18 +1,13 @@
 --============================================================
--- ExsutClub V53 | Shamrock UI (Full Cheat)
+-- ExsutClub V54 | STANDALONE (Без Shamrock)
 --============================================================
-repeat task.wait() until game:IsLoaded()
-
-local Library = loadstring(game:HttpGetAsync("https://raw.githubusercontent.com/Drifter0507/Shamrock/main/MainLibrary", true))()
-
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local UIS = game:GetService("UserInputService")
-local CoreGui = game:GetService("CoreGui")
 local VirtualUser = game:GetService("VirtualUser")
+local TeleportService = game:GetService("TeleportService")
 local LP = Players.LocalPlayer
 local Camera = workspace.CurrentCamera
-local Mouse = LP:GetMouse()
 
 local CONFIG = {
     AutoFarm = false,
@@ -27,11 +22,9 @@ local CONFIG = {
     GodMode = false,
     AntiAFK = true,
     AntiMurderer = true,
-    SpeedHack = false,
     WalkSpeed = 16,
     JumpPower = 50,
     Xray = false,
-    GunESP = false,
     AutoReconnect = true,
     BigHitbox = false,
     GunGrabber = false,
@@ -39,11 +32,8 @@ local CONFIG = {
 
 local highlights = {}
 local roleCache = {}
-local flyVel, flyGyro
-local currentTarget = nil
-local nextTarget = nil
+local flyVel
 local collected = {}
-local isUnderMap = false
 
 -- 1. Анти-АФК
 LP.Idled:Connect(function()
@@ -62,7 +52,7 @@ local function isInLobby()
     return false
 end
 
--- 3. Поиск монет (как в твоем скрипте)
+-- 3. Поиск монет
 local function getCoins()
     local list = {}
     if #collected > 500 then collected = {} end
@@ -155,7 +145,7 @@ RunService.RenderStepped:Connect(function()
     if target then Camera.CFrame = CFrame.new(Camera.CFrame.Position, target.Position) end
 end)
 
--- 7. Kill Aura (как в твоем скрипте)
+-- 7. Kill Aura
 local lastAttack = tick()
 RunService.Heartbeat:Connect(function()
     if not CONFIG.KillAura then return end
@@ -187,7 +177,6 @@ end)
 RunService.RenderStepped:Connect(function()
     if not CONFIG.Fly then 
         if flyVel then flyVel:Destroy(); flyVel = nil end
-        if flyGyro then flyGyro:Destroy(); flyGyro = nil end
         return 
     end
     local char = LP.Character
@@ -208,32 +197,33 @@ RunService.RenderStepped:Connect(function()
     flyVel.Velocity = dir.Magnitude > 0 and dir.Unit * CONFIG.FlySpeed or Vector3.new(0,0,0)
 end)
 
--- 9. Godmode (из твоего скрипта)
-local accessories = {}
+-- 9. Godmode
 local function GodMode()
     if LP.Character then
-        if LP.Character:FindFirstChild("Humanoid") then
-            for _, accessory in pairs(LP.Character.Humanoid:GetAccessories()) do
+        local hum = LP.Character:FindFirstChild("Humanoid")
+        if hum then
+            local accessories = {}
+            for _, accessory in pairs(hum:GetAccessories()) do
                 table.insert(accessories, accessory:Clone())
             end
-            LP.Character.Humanoid.Name = "boop"
+            hum.Name = "boop"
+            local v = LP.Character["boop"]:Clone()
+            v.Parent = LP.Character
+            v.Name = "Humanoid"
+            task.wait(0.1)
+            LP.Character["boop"]:Destroy()
+            workspace.CurrentCamera.CameraSubject = LP.Character.Humanoid
+            for _, accessory in pairs(accessories) do
+                LP.Character.Humanoid:AddAccessory(accessory)
+            end
+            LP.Character.Animate.Disabled = true
+            task.wait(0.1)
+            LP.Character.Animate.Disabled = false
         end
-        local v = LP.Character["boop"]:Clone()
-        v.Parent = LP.Character
-        v.Name = "Humanoid"
-        task.wait(0.1)
-        LP.Character["boop"]:Destroy()
-        workspace.CurrentCamera.CameraSubject = LP.Character.Humanoid
-        for _, accessory in pairs(accessories) do
-            LP.Character.Humanoid:AddAccessory(accessory)
-        end
-        LP.Character.Animate.Disabled = true
-        task.wait(0.1)
-        LP.Character.Animate.Disabled = false
     end
 end
 
--- 10. Автофарм (С задержкой, как в твоем скрипте)
+-- 10. Автофарм (С задержкой)
 task.spawn(function()
     while true do
         task.wait(CONFIG.FarmSpeed)
@@ -259,7 +249,6 @@ task.spawn(function()
                         end
                     end
                     if murdererHrp and (murdererHrp.Position - hrp.Position).Magnitude < 25 then
-                        -- Отлетаем от убийцы
                         local dirAway = (hrp.Position - murdererHrp.Position).Unit
                         hrp.CFrame = CFrame.new(hrp.Position + dirAway * 10)
                         task.wait(0.2)
@@ -275,7 +264,6 @@ task.spawn(function()
                 end
 
                 if best then
-                    -- Телепорт к монете (как в твоем скрипте)
                     hrp.CFrame = CFrame.new(best.Position - Vector3.new(0, 2.5, 0)) * CFrame.Angles(0, 0, math.rad(180))
                     task.wait(0.1)
                 end
@@ -284,126 +272,264 @@ task.spawn(function()
     end
 end)
 
--- 11. UI (Shamrock Library)
-local Window = Library:CreateWindow({Title = "ExsutClub | MM2"})
-local Tab1 = Window:CreateTab({Title = "Main", ScrollBar = false})
-local Tab2 = Window:CreateTab({Title = "Economy", ScrollBar = false})
-local Tab3 = Window:CreateTab({Title = "Roles", ScrollBar = false})
+-- 11. UI (Standalone)
+local gui = Instance.new("ScreenGui")
+gui.Name = "ExsutClubUI"
+gui.ResetOnSpawn = false
+gui.IgnoreGuiInset = true
+gui.Parent = LP:WaitForChild("PlayerGui")
 
-local ClientSection = Tab1:CreateSection({Title = "Client"})
-local WorldSection = Tab1:CreateSection({Title = "World"})
-local AutofarmSection = Tab2:CreateSection({Title = "Autofarm"})
-local MurderSection = Tab3:CreateSection({Title = "Murderer"})
-local SheriffSection = Tab3:CreateSection({Title = "Sheriff"})
+local main = Instance.new("Frame")
+main.Size = UDim2.new(0, 520, 0, 420)
+main.Position = UDim2.new(0.5, -260, 0.5, -210)
+main.BackgroundColor3 = Color3.fromRGB(10, 10, 15)
+main.BackgroundTransparency = 0.2
+main.Active = true
+main.Draggable = true
+main.ClipsDescendants = true
+main.Parent = gui
+Instance.new("UICorner", main).CornerRadius = UDim.new(0, 10)
+local stroke = Instance.new("UIStroke", main)
+stroke.Color = Color3.fromRGB(0, 170, 255)
+stroke.Thickness = 2
 
-ClientSection:CreateSlider({
-    Title = "WalkSpeed",
-    Min = 16,
-    Max = 200,
-    Default = 16,
-    Callback = function(val)
-        CONFIG.WalkSpeed = val
-        if LP.Character and LP.Character:FindFirstChild("Humanoid") then
-            LP.Character.Humanoid.WalkSpeed = val
+local bgImage = Instance.new("ImageLabel")
+bgImage.Size = UDim2.new(1, 0, 1, 0)
+bgImage.BackgroundTransparency = 1
+bgImage.Image = "rbxassetid://137540618822053"
+bgImage.ImageTransparency = 0.4
+bgImage.ScaleType = Enum.ScaleType.Crop
+bgImage.Parent = main
+
+local topBar = Instance.new("Frame")
+topBar.Size = UDim2.new(1, 0, 0, 45)
+topBar.BackgroundTransparency = 0.4
+topBar.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
+topBar.Parent = main
+Instance.new("UICorner", topBar).CornerRadius = UDim.new(0, 10)
+
+local title = Instance.new("TextLabel")
+title.Size = UDim2.new(1, -80, 1, 0)
+title.BackgroundTransparency = 1
+title.Text = "❄ EXSUT CLUB | V54"
+title.TextColor3 = Color3.fromRGB(0, 170, 255)
+title.Font = Enum.Font.GothamBlack
+title.TextSize = 18
+title.TextXAlignment = Enum.TextXAlignment.Left
+title.Position = UDim2.new(0, 15, 0, 0)
+title.Parent = topBar
+
+local closeBtn = Instance.new("TextButton")
+closeBtn.Size = UDim2.new(0, 30, 0, 30)
+closeBtn.Position = UDim2.new(1, -40, 0, 7)
+closeBtn.BackgroundColor3 = Color3.fromRGB(200, 30, 30)
+closeBtn.Text = "X"
+closeBtn.TextColor3 = Color3.new(1,1,1)
+closeBtn.Parent = topBar
+Instance.new("UICorner", closeBtn).CornerRadius = UDim.new(0, 6)
+closeBtn.MouseButton1Click:Connect(function() gui.Enabled = false end)
+
+local sideBar = Instance.new("Frame")
+sideBar.Size = UDim2.new(0, 140, 1, -80)
+sideBar.Position = UDim2.new(0, 10, 0, 50)
+sideBar.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
+sideBar.BackgroundTransparency = 0.5
+sideBar.Parent = main
+Instance.new("UICorner", sideBar).CornerRadius = UDim.new(0, 6)
+
+local sideList = Instance.new("UIListLayout", sideBar)
+sideList.Padding = UDim.new(0, 8)
+sideList.HorizontalAlignment = Enum.HorizontalAlignment.Center
+
+local content = Instance.new("Frame")
+content.Size = UDim2.new(1, -160, 1, -85)
+content.Position = UDim2.new(0, 155, 0, 50)
+content.BackgroundTransparency = 1
+content.Parent = main
+
+local function createToggle(parent, text, defaultState, callback)
+    local frame = Instance.new("Frame")
+    frame.Size = UDim2.new(1, 0, 0, 35)
+    frame.BackgroundTransparency = 1
+    frame.Parent = parent
+    local lbl = Instance.new("TextLabel", frame)
+    lbl.Size = UDim2.new(0, 200, 1, 0)
+    lbl.BackgroundTransparency = 1
+    lbl.Text = text
+    lbl.TextColor3 = Color3.fromRGB(220, 220, 220)
+    lbl.Font = Enum.Font.Gotham
+    lbl.TextSize = 14
+    lbl.TextXAlignment = Enum.TextXAlignment.Left
+    local btn = Instance.new("TextButton", frame)
+    btn.Size = UDim2.new(0, 50, 0, 24)
+    btn.Position = UDim2.new(1, -50, 0, 5)
+    btn.BackgroundColor3 = defaultState and Color3.fromRGB(0, 170, 255) or Color3.fromRGB(40, 40, 40)
+    btn.BackgroundTransparency = 0.5
+    btn.Text = defaultState and "ВКЛ" or "ВЫКЛ"
+    btn.TextColor3 = Color3.new(1,1,1)
+    btn.Font = Enum.Font.GothamBold
+    btn.TextSize = 12
+    Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 4)
+    btn.MouseButton1Click:Connect(function()
+        defaultState = not defaultState
+        btn.BackgroundColor3 = defaultState and Color3.fromRGB(0, 170, 255) or Color3.fromRGB(40, 40, 40)
+        btn.Text = defaultState and "ВКЛ" or "ВЫКЛ"
+        callback(defaultState)
+    end)
+end
+
+local function createSlider(parent, text, min, max, default, callback)
+    local frame = Instance.new("Frame")
+    frame.Size = UDim2.new(1, 0, 0, 50)
+    frame.BackgroundTransparency = 1
+    frame.Parent = parent
+
+    local lbl = Instance.new("TextLabel")
+    lbl.Size = UDim2.new(1, 0, 0, 20)
+    lbl.BackgroundTransparency = 1
+    lbl.Text = text..": "..default
+    lbl.TextColor3 = Color3.fromRGB(220, 220, 220)
+    lbl.Font = Enum.Font.Gotham
+    lbl.TextSize = 13
+    lbl.TextXAlignment = Enum.TextXAlignment.Left
+    lbl.Parent = frame
+
+    local bar = Instance.new("Frame")
+    bar.Size = UDim2.new(1, 0, 0, 6)
+    bar.Position = UDim2.new(0, 0, 0, 25)
+    bar.BackgroundColor3 = Color3.fromRGB(60, 60, 60)
+    bar.Parent = frame
+    Instance.new("UICorner", bar).CornerRadius = UDim.new(1, 0)
+
+    local fill = Instance.new("Frame")
+    fill.Size = UDim2.new((default - min)/(max - min), 0, 1, 0)
+    fill.BackgroundColor3 = Color3.fromRGB(0, 170, 255)
+    fill.Parent = bar
+    Instance.new("UICorner", fill).CornerRadius = UDim.new(1, 0)
+
+    local knob = Instance.new("Frame")
+    knob.Size = UDim2.new(0, 14, 0, 14)
+    knob.Position = UDim2.new((default - min)/(max - min), -7, 0.5, -7)
+    knob.BackgroundColor3 = Color3.new(1,1,1)
+    knob.Parent = bar
+    Instance.new("UICorner", knob).CornerRadius = UDim.new(1, 0)
+
+    local dragging = false
+    bar.InputBegan:Connect(function(input) if input.UserInputType == Enum.UserInputType.MouseButton1 then dragging = true; main.Active = false end end)
+    UIS.InputEnded:Connect(function(input) if input.UserInputType == Enum.UserInputType.MouseButton1 then dragging = false; main.Active = true end end)
+    UIS.InputChanged:Connect(function(input)
+        if dragging and input.UserInputType == Enum.UserInputType.MouseMovement then
+            local mouseX = UIS:GetMouseLocation().X
+            local barAbsX = bar.AbsolutePosition.X
+            local barAbsW = bar.AbsoluteSize.X
+            local pct = math.clamp((mouseX - barAbsX) / barAbsW, 0, 1)
+            fill.Size = UDim2.new(pct, 0, 1, 0)
+            knob.Position = UDim2.new(pct, -7, 0.5, -7)
+            local val = math.floor(min + (max - min) * pct)
+            lbl.Text = text..": "..val
+            callback(val)
         end
-    end
-})
+    end)
+end
 
-ClientSection:CreateSlider({
-    Title = "JumpPower",
-    Min = 50,
-    Max = 200,
-    Default = 50,
-    Callback = function(val)
-        CONFIG.JumpPower = val
-        if LP.Character and LP.Character:FindFirstChild("Humanoid") then
-            LP.Character.Humanoid.JumpPower = val
-        end
-    end
-})
+local tabFarm = Instance.new("Frame", content)
+tabFarm.Size = UDim2.new(1, 0, 1, 0)
+tabFarm.BackgroundTransparency = 1
+Instance.new("UIListLayout", tabFarm).Padding = UDim.new(0, 8)
 
-ClientSection:CreateToggle({
-    Title = "Fly",
-    Default = false,
-    Callback = function(state) CONFIG.Fly = state end
-})
+local tabVisual = Instance.new("Frame", content)
+tabVisual.Size = UDim2.new(1, 0, 1, 0)
+tabVisual.BackgroundTransparency = 1
+tabVisual.Visible = false
+Instance.new("UIListLayout", tabVisual).Padding = UDim.new(0, 8)
 
-ClientSection:CreateSlider({
-    Title = "Fly speed",
-    Min = 20,
-    Max = 150,
-    Default = 50,
-    Callback = function(val) CONFIG.FlySpeed = val end
-})
+local tabMisc = Instance.new("Frame", content)
+tabMisc.Size = UDim2.new(1, 0, 1, 0)
+tabMisc.BackgroundTransparency = 1
+tabMisc.Visible = false
+Instance.new("UIListLayout", tabMisc).Padding = UDim.new(0, 8)
 
-ClientSection:CreateButton({
-    Title = "Godmode",
-    Callback = function() GodMode() end
-})
+createToggle(tabFarm, "💰 Монеты Auto Farm", false, function(s) CONFIG.AutoFarm = s end)
+createSlider(tabFarm, "Скорость фарма", 1, 5, 2, function(val) CONFIG.FarmSpeed = val end)
+createToggle(tabFarm, "🛡️ Анти-АФК", true, function(s) CONFIG.AntiAFK = s end)
+createToggle(tabFarm, "🛡️ Анти-Мардер", true, function(s) CONFIG.AntiMurderer = s end)
 
-WorldSection:CreateToggle({
-    Title = "Player ESP",
-    Default = false,
-    Callback = function(state) CONFIG.ESP_Roles = state end
-})
+createToggle(tabVisual, "👁️ Роль ESP", true, function(s) CONFIG.ESP_Roles = s end)
+createToggle(tabVisual, "🎯 Аим (Убийца)", false, function(s) CONFIG.Aimbot_Murderer = s end)
+createToggle(tabVisual, "🎯 Аим (Шериф)", false, function(s) CONFIG.Aimbot_Sheriff = s end)
+createToggle(tabVisual, "🌀 Fly + Noclip", false, function(s) CONFIG.Fly = s end)
 
-WorldSection:CreateToggle({
-    Title = "Xray",
-    Default = false,
-    Callback = function(state)
-        CONFIG.Xray = state
-        for _, v in ipairs(workspace:GetDescendants()) do
-            if v:IsA("BasePart") and not v.Parent:FindFirstChild("Humanoid") then
-                v.LocalTransparencyModifier = state and 0.75 or 0
-            end
-        end
-    end
-})
+createToggle(tabMisc, "🛡️ Режим Бога", false, function(s) CONFIG.GodMode = s end)
+createToggle(tabMisc, "🏃 Speed Hack", false, function(s) 
+    CONFIG.SpeedHack = s
+    if not s then local hum = LP.Character and LP.Character:FindFirstChildOfClass("Humanoid"); if hum then hum.WalkSpeed = 16 end end
+end)
+createToggle(tabMisc, "📦 Большой Хитбокс", false, function(s) CONFIG.BigHitbox = s end)
+createToggle(tabMisc, "🔫 Gun Grabber", false, function(s) CONFIG.GunGrabber = s end)
 
-AutofarmSection:CreateToggle({
-    Title = "Autofarm",
-    Default = false,
-    Callback = function(state) CONFIG.AutoFarm = state end
-})
+local hopBtn = Instance.new("TextButton", tabMisc)
+hopBtn.Size = UDim2.new(1, 0, 0, 35)
+hopBtn.BackgroundColor3 = Color3.fromRGB(0, 170, 255)
+hopBtn.BackgroundTransparency = 0.5
+hopBtn.Text = "🌐 Сменить сервер (Server Hop)"
+hopBtn.TextColor3 = Color3.new(1,1,1)
+hopBtn.Font = Enum.Font.GothamBold
+hopBtn.TextSize = 13
+hopBtn.Parent = tabMisc
+Instance.new("UICorner", hopBtn).CornerRadius = UDim.new(0, 4)
+hopBtn.MouseButton1Click:Connect(function()
+    pcall(function() TeleportService:Teleport(game.PlaceId, LP) end)
+end)
 
-AutofarmSection:CreateSlider({
-    Title = "Farm Speed (Delay)",
-    Min = 0.5,
-    Max = 3,
-    Default = 1.8,
-    Callback = function(val) CONFIG.FarmSpeed = val end
-})
+local bottomFrame = Instance.new("Frame", main)
+bottomFrame.Size = UDim2.new(1, 0, 0, 50)
+bottomFrame.Position = UDim2.new(0, 0, 1, -50)
+bottomFrame.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
+bottomFrame.BackgroundTransparency = 0.5
+bottomFrame.Parent = main
 
-AutofarmSection:CreateToggle({
-    Title = "Anti-Murderer",
-    Default = true,
-    Callback = function(state) CONFIG.AntiMurderer = state end
-})
+local avatar = Instance.new("ImageLabel", bottomFrame)
+avatar.Size = UDim2.new(0, 36, 0, 36)
+avatar.Position = UDim2.new(0, 10, 0.5, -18)
+avatar.BackgroundTransparency = 1
+avatar.Image = "rbxassetid://137540618822053"
+avatar.Parent = bottomFrame
+Instance.new("UICorner", avatar).CornerRadius = UDim.new(1, 0)
 
-SheriffSection:CreateToggle({
-    Title = "Aim (Sheriff)",
-    Default = false,
-    Callback = function(state) CONFIG.Aimbot_Sheriff = state end
-})
+local tgText = Instance.new("TextLabel", bottomFrame)
+tgText.Size = UDim2.new(1, -60, 1, 0)
+tgText.Position = UDim2.new(0, 55, 0, 0)
+tgText.BackgroundTransparency = 1
+tgText.Text = "Telegram: @ExsutClub"
+tgText.TextColor3 = Color3.fromRGB(0, 170, 255)
+tgText.Font = Enum.Font.GothamBold
+tgText.TextSize = 14
+tgText.TextXAlignment = Enum.TextXAlignment.Left
+tgText.Parent = bottomFrame
+tgText.MouseButton1Click:Connect(function() 
+    pcall(function() setclipboard("@ExsutClub") end) 
+end)
 
-MurderSection:CreateToggle({
-    Title = "Kill Aura",
-    Default = false,
-    Callback = function(state) CONFIG.KillAura = state end
-})
+local function addSideBtn(text, frameToOpen)
+    local b = Instance.new("TextButton", sideBar)
+    b.Size = UDim2.new(0, 120, 0, 30)
+    b.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
+    b.BackgroundTransparency = 0.5
+    b.Text = text
+    b.TextColor3 = Color3.fromRGB(0, 170, 255)
+    b.Font = Enum.Font.GothamBold
+    b.TextSize = 13
+    Instance.new("UICorner", b).CornerRadius = UDim.new(0, 4)
+    b.MouseButton1Click:Connect(function()
+        tabFarm.Visible = false
+        tabVisual.Visible = false
+        tabMisc.Visible = false
+        frameToOpen.Visible = true
+    end)
+end
 
-MurderSection:CreateSlider({
-    Title = "Knife Range",
-    Min = 5,
-    Max = 250,
-    Default = 25,
-    Callback = function(val) CONFIG.KnifeRange = val end
-})
+addSideBtn("💰 Автофарм", tabFarm)
+addSideBtn("👁️ Визуал", tabVisual)
+addSideBtn("⚙️ Миск", tabMisc)
 
-MurderSection:CreateToggle({
-    Title = "Aim (Murderer)",
-    Default = false,
-    Callback = function(state) CONFIG.Aimbot_Murderer = state end
-})
-
-print("ExsutClub V53 (Shamrock) загружен!")
+print("ExsutClub V54 загружен! Без Shamrock.")
