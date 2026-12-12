@@ -1,5 +1,5 @@
 --============================================================
--- ExsutClub V55 | FULL CHEAT HUB (3 Farm Modes + All Features)
+-- ExsutClub V56 | FIX NOCLIP + FARM
 --============================================================
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
@@ -10,22 +10,18 @@ local LP = Players.LocalPlayer
 local Camera = workspace.CurrentCamera
 
 local CONFIG = {
-    -- Farm
     FarmMode = "None", -- "Main", "Under", "TP"
     Speed = 35,
     Noclip = true,
     AntiMurderer = true,
     AntiAFK = true,
-    -- Combat
     Aimbot_Sheriff = false,
     Aimbot_Murderer = false,
     KillAura = false,
     KnifeRange = 25,
-    -- Visual
     ESP_Roles = true,
     Xray = false,
     Fullbright = false,
-    -- Misc
     GodMode = false,
     Fly = false,
     FlySpeed = 50,
@@ -42,6 +38,7 @@ local flyVel
 local collected = {}
 local isUnderMap = false
 local musicSound = nil
+local originalSizes = {}
 
 -- 1. Анти-АФК
 LP.Idled:Connect(function()
@@ -267,7 +264,7 @@ task.spawn(function()
         if CONFIG.Music then
             if not musicSound then
                 musicSound = Instance.new("Sound")
-                musicSound.SoundId = "rbxassetid://9046863579" -- Пример ID
+                musicSound.SoundId = "rbxassetid://9046863579"
                 musicSound.Looped = true
                 musicSound.Volume = 0.5
                 musicSound.Parent = workspace
@@ -315,7 +312,17 @@ RunService.Heartbeat:Connect(function()
     end
 end)
 
--- 16. АВТОФАРМ (3 РЕЖИМА)
+-- 16. НОКЛИП (Добавлен)
+RunService.Stepped:Connect(function()
+    if not LP.Character then return end
+    if CONFIG.Noclip or CONFIG.FarmMode ~= "None" then
+        for _, p in ipairs(LP.Character:GetDescendants()) do
+            if p:IsA("BasePart") then p.CanCollide = false end
+        end
+    end
+end)
+
+-- 17. АВТОФАРМ (3 РЕЖИМА)
 task.spawn(function()
     while true do
         task.wait(0.5)
@@ -342,19 +349,16 @@ task.spawn(function()
                     end
                     if murdererHrp and (murdererHrp.Position - hrp.Position).Magnitude < 25 then
                         if CONFIG.FarmMode == "Main" then
-                            -- Отлетаем
                             local dirAway = (hrp.Position - murdererHrp.Position).Unit
                             hrp.CFrame = CFrame.new(hrp.Position + dirAway * 10)
                             task.wait(0.2)
                             continue
                         elseif CONFIG.FarmMode == "Under" then
-                            -- Опускаемся под карту
                             hrp.CFrame = CFrame.new(hrp.Position.X, hrp.Position.Y - 3, hrp.Position.Z)
                             isUnderMap = true
                             task.wait(0.2)
                         end
                     elseif isUnderMap then
-                        -- Возвращаемся наверх
                         hrp.CFrame = CFrame.new(hrp.Position.X, hrp.Position.Y + 3, hrp.Position.Z)
                         isUnderMap = false
                     end
@@ -402,7 +406,7 @@ task.spawn(function()
     end
 end)
 
--- 17. АВТО-РЕКОННЕКТ
+-- 18. АВТО-РЕКОННЕКТ
 LP.OnTeleport:Connect(function()
     if CONFIG.FarmMode ~= "None" and CONFIG.AutoReconnect then
         task.wait(5)
@@ -410,7 +414,7 @@ LP.OnTeleport:Connect(function()
     end
 end)
 
--- 18. UI (Панель)
+-- 19. UI (Панель)
 local gui = Instance.new("ScreenGui")
 gui.Name = "ExsutClubUI"
 gui.ResetOnSpawn = false
@@ -464,7 +468,7 @@ Instance.new("UICorner", topBar).CornerRadius = UDim.new(0, 10)
 local title = Instance.new("TextLabel")
 title.Size = UDim2.new(1, -80, 1, 0)
 title.BackgroundTransparency = 1
-title.Text = "❄ EXSUT CLUB | V55"
+title.Text = "❄ EXSUT CLUB | V56"
 title.TextColor3 = Color3.fromRGB(0, 170, 255)
 title.Font = Enum.Font.GothamBlack
 title.TextSize = 18
@@ -587,7 +591,6 @@ local function createSlider(parent, text, min, max, default, callback)
     end)
 end
 
--- Вкладки
 local tabFarm = Instance.new("Frame", content)
 tabFarm.Size = UDim2.new(1, 0, 1, 0)
 tabFarm.BackgroundTransparency = 1
@@ -605,7 +608,6 @@ tabMisc.BackgroundTransparency = 1
 tabMisc.Visible = false
 Instance.new("UIListLayout", tabMisc).Padding = UDim.new(0, 8)
 
--- Функция для режимов фарма
 local function createFarmModeBtn(parent, text, mode)
     local frame = Instance.new("Frame")
     frame.Size = UDim2.new(1, 0, 0, 35)
@@ -737,4 +739,4 @@ addSideBtn("💰 Автофарм", tabFarm)
 addSideBtn("👁️ Визуал", tabVisual)
 addSideBtn("⚙️ Миск", tabMisc)
 
-print("ExsutClub V55 загружен! 3 Режима фарма + Все функции.")
+print("ExsutClub V56 загружен! Ноклип + Все режимы фарма.")
