@@ -1,15 +1,14 @@
 --============================================================
--- ExsutClub V47 | MEGA HUB (Фикс: Под картой -3 + Задержки)
+-- ExsutClub V49 | MEGA HUB (Kill Aura + Fix Lobby)
 --============================================================
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local TeleportService = game:GetService("TeleportService")
 local UIS = game:GetService("UserInputService")
-local TweenService = game:GetService("TweenService")
 local LP = Players.LocalPlayer
 
 local CONFIG = {
-    FarmMode = "None", -- "Main", "Under", "TP"
+    AutoFarm = false,
     Speed = 35,
     Noclip = true,
     ESP_Roles = true,
@@ -26,6 +25,7 @@ local CONFIG = {
     BigHitbox = false,
     GunGrabber = false,
     InfiniteJump = false,
+    KillAura = false, -- Авто-убийство всех
 }
 
 local collected = {}
@@ -37,7 +37,7 @@ local nextTarget = nil
 local farmStartTime = nil
 local originalSizes = {}
 
--- 1. Проверка лобби
+-- 1. Жесткая проверка лобби
 local function isInLobby()
     local gui = LP:FindFirstChild("PlayerGui")
     if not gui then return true end
@@ -160,14 +160,41 @@ RunService.RenderStepped:Connect(function()
     if target then workspace.CurrentCamera.CFrame = CFrame.new(workspace.CurrentCamera.CFrame.Position, target.Position) end
 end)
 
--- 7. Режим Бога
+-- 7. Авто-Убийство (Kill Aura)
+RunService.Heartbeat:Connect(function()
+    if not CONFIG.KillAura then return end
+    local char = LP.Character
+    if not char then return end
+    local role = detectRole(LP)
+    if role ~= "Murderer" then return end
+    
+    local myHrp = char:FindFirstChild("HumanoidRootPart")
+    if not myHrp then return end
+
+    for _, plr in ipairs(Players:GetPlayers()) do
+        if plr ~= LP and plr.Character then
+            local thrp = plr.Character:FindFirstChild("HumanoidRootPart")
+            local thum = plr.Character:FindFirstChildOfClass("Humanoid")
+            if thrp and thum and (thrp.Position - myHrp.Position).Magnitude < 15 then
+                local knife = char:FindFirstChild("Knife")
+                if knife then
+                    pcall(function()
+                        knife:Activate()
+                    end)
+                end
+            end
+        end
+    end
+end)
+
+-- 8. Режим Бога
 RunService.Heartbeat:Connect(function()
     if not CONFIG.GodMode then return end
     local hum = LP.Character and LP.Character:FindFirstChildOfClass("Humanoid")
     if hum then hum.Health = hum.MaxHealth end
 end)
 
--- 8. Big Hitbox
+-- 9. Big Hitbox
 RunService.Heartbeat:Connect(function()
     if not CONFIG.BigHitbox then return end
     local char = LP.Character
@@ -181,7 +208,7 @@ RunService.Heartbeat:Connect(function()
     end
 end)
 
--- 9. Gun Grabber
+-- 10. Gun Grabber
 task.spawn(function()
     while true do
         task.wait(0.5)
@@ -201,7 +228,7 @@ task.spawn(function()
     end
 end)
 
--- 10. Infinite Jump
+-- 11. Infinite Jump
 UIS.JumpRequest:Connect(function()
     if CONFIG.InfiniteJump then
         local char = LP.Character
@@ -212,10 +239,10 @@ UIS.JumpRequest:Connect(function()
     end
 end)
 
--- 11. Ноклип + Fly + Speed
+-- 12. Ноклип + Fly + Speed
 RunService.Stepped:Connect(function()
     if not LP.Character then return end
-    if CONFIG.Noclip or CONFIG.FarmMode ~= "None" or CONFIG.Fly then
+    if CONFIG.Noclip or CONFIG.AutoFarm or CONFIG.Fly then
         for _, p in ipairs(LP.Character:GetDescendants()) do
             if p:IsA("BasePart") then p.CanCollide = false end
         end
@@ -250,10 +277,10 @@ RunService.RenderStepped:Connect(function()
     manualVel.Velocity = dir.Magnitude > 0 and dir.Unit * 50 or Vector3.new(0,0,0)
 end)
 
--- 12. АВТОФАРМ (3 РЕЖИМА С ЗАДЕРЖКАМИ)
+-- 13. СМАРТ-АВТОФАРМ (Только Основной)
 task.spawn(function()
     while true do
-        if CONFIG.FarmMode ~= "None" then
+        if CONFIG.AutoFarm then
             if isInLobby() then
                 task.wait(1)
                 continue
@@ -292,51 +319,26 @@ task.spawn(function()
                 end
 
                 if currentTarget then
-                    local targetPos = currentTarget.Position
-                    
-                    -- Логика 2-го режима (Под картой -3 стада)
-                    if CONFIG.FarmMode == "Under" then
-                        targetPos = Vector3.new(targetPos.X, targetPos.Y - 3, targetPos.Z)
-                    end
-
-                    local dist = (targetPos - hrp.Position).Magnitude
-
-                    -- Логика 3-го режима (Плавный Телепорт)
-                    if CONFIG.FarmMode == "TP" then
-                        if dist < 5 then
-                            if flyVel then flyVel:Destroy(); flyVel = nil end
-                            task.wait(0.15) -- Задержка для Touched
-                            collected[currentTarget] = true
-                            currentTarget = nextTarget
-                            nextTarget = nil
-                            task.wait(0.1)
-                        else
-                            local tween = TweenService:Create(hrp, TweenInfo.new(0.2, Enum.EasingStyle.Linear), {CFrame = CFrame.new(targetPos)})
-                            tween:Play()
-                            task.wait(0.25)
-                        end
+                    local dist = (currentTarget.Position - hrp.Position).Magnitude
+                    if dist < 3 then
+                        if flyVel then flyVel:Destroy(); flyVel = nil end
+                        task.wait(0.15)
+                        collected[currentTarget] = true
+                        currentTarget = nextTarget
+                        nextTarget = nil
+                        task.wait(0.05)
                     else
-                        -- Логика 1-го (Полёт) и 2-го (Под картой) режимов
-                        if dist < 3 then
-                            if flyVel then flyVel:Destroy(); flyVel = nil end
-                            task.wait(0.15) -- Задержка для Touched
-                            collected[currentTarget] = true
-                            currentTarget = nextTarget
-                            nextTarget = nil
-                            task.wait(0.05)
-                        else
-                            if not flyVel then
-                                flyVel = Instance.new("BodyVelocity")
-                                flyVel.MaxForce = Vector3.new(math.huge, math.huge, math.huge)
-                                flyVel.Parent = hrp
-                            end
-                            local targetVel = (targetPos - hrp.Position).Unit * CONFIG.Speed
-                            if dist < 10 then
-                                targetVel = targetVel * (dist / 10) -- Плавное торможение
-                            end
-                            flyVel.Velocity = targetVel
-                            task.wait(0.05)
+                        if not flyVel then
+                            flyVel = Instance.new("BodyVelocity")
+                            flyVel.MaxForce = Vector3.new(math.huge, math.huge, math.huge)
+                            flyVel.Parent = hrp
                         end
+                        local targetVel = (currentTarget.Position - hrp.Position).Unit * CONFIG.Speed
+                        if dist < 10 then
+                            targetVel = targetVel * (dist / 10)
+                        end
+                        flyVel.Velocity = targetVel
+                        task.wait(0.05)
                     end
                 else
                     if flyVel then flyVel.Velocity = Vector3.new(0,0,0) end
@@ -350,11 +352,11 @@ task.spawn(function()
     end
 end)
 
--- 13. АВТО-СМЕРТЬ (Таймер 75 сек)
+-- 14. АВТО-СМЕРТЬ (Таймер 75 сек)
 task.spawn(function()
     while true do
         task.wait(1)
-        if CONFIG.AutoReset and CONFIG.FarmMode ~= "None" then
+        if CONFIG.AutoReset and CONFIG.AutoFarm then
             if not isInLobby() then
                 if not farmStartTime then farmStartTime = tick() end
                 if tick() - farmStartTime >= CONFIG.ResetTime then
@@ -371,7 +373,7 @@ task.spawn(function()
     end
 end)
 
--- 14. Анти-АФК
+-- 15. Анти-АФК
 task.spawn(function()
     while true do
         task.wait(60)
@@ -382,15 +384,15 @@ task.spawn(function()
     end
 end)
 
--- 15. АВТО-РЕКОННЕКТ
+-- 16. АВТО-РЕКОННЕКТ
 LP.OnTeleport:Connect(function()
-    if CONFIG.FarmMode ~= "None" and CONFIG.AutoReconnect then
+    if CONFIG.AutoFarm and CONFIG.AutoReconnect then
         task.wait(5)
         pcall(function() TeleportService:Teleport(game.PlaceId, LP) end)
     end
 end)
 
--- 16. UI
+-- 17. UI
 local gui = Instance.new("ScreenGui")
 gui.Name = "ExsutClubUI"
 gui.ResetOnSpawn = false
@@ -444,7 +446,7 @@ Instance.new("UICorner", topBar).CornerRadius = UDim.new(0, 10)
 local title = Instance.new("TextLabel")
 title.Size = UDim2.new(1, -80, 1, 0)
 title.BackgroundTransparency = 1
-title.Text = "❄ EXSUT CLUB | V47"
+title.Text = "❄ EXSUT CLUB | V49"
 title.TextColor3 = Color3.fromRGB(0, 170, 255)
 title.Font = Enum.Font.GothamBlack
 title.TextSize = 18
@@ -529,55 +531,7 @@ tabMisc.BackgroundTransparency = 1
 tabMisc.Visible = false
 Instance.new("UIListLayout", tabMisc).Padding = UDim.new(0, 8)
 
--- Функция для создания переключателей режимов
-local function createFarmModeBtn(parent, text, mode)
-    local frame = Instance.new("Frame")
-    frame.Size = UDim2.new(1, 0, 0, 35)
-    frame.BackgroundTransparency = 1
-    frame.Parent = parent
-    local lbl = Instance.new("TextLabel", frame)
-    lbl.Size = UDim2.new(0, 200, 1, 0)
-    lbl.BackgroundTransparency = 1
-    lbl.Text = text
-    lbl.TextColor3 = Color3.fromRGB(220, 220, 220)
-    lbl.Font = Enum.Font.Gotham
-    lbl.TextSize = 14
-    lbl.TextXAlignment = Enum.TextXAlignment.Left
-    local btn = Instance.new("TextButton", frame)
-    btn.Size = UDim2.new(0, 50, 0, 24)
-    btn.Position = UDim2.new(1, -50, 0, 5)
-    btn.BackgroundColor3 = Color3.fromRGB(40, 40, 40)
-    btn.Text = "ВЫКЛ"
-    btn.TextColor3 = Color3.new(1,1,1)
-    btn.Font = Enum.Font.GothamBold
-    btn.TextSize = 12
-    Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 4)
-    btn.MouseButton1Click:Connect(function()
-        if CONFIG.FarmMode == mode then
-            CONFIG.FarmMode = "None"
-            btn.BackgroundColor3 = Color3.fromRGB(40, 40, 40)
-            btn.Text = "ВЫКЛ"
-        else
-            CONFIG.FarmMode = mode
-            btn.BackgroundColor3 = Color3.fromRGB(0, 170, 255)
-            btn.Text = "ВКЛ"
-            for _, child in ipairs(parent:GetChildren()) do
-                if child:IsA("Frame") then
-                    local b = child:FindFirstChildWhichIsA("TextButton")
-                    if b and b ~= btn then
-                        b.BackgroundColor3 = Color3.fromRGB(40, 40, 40)
-                        b.Text = "ВЫКЛ"
-                    end
-                end
-            end
-        end
-    end)
-end
-
-createFarmModeBtn(tabFarm, "💰 Фарм (Основной)", "Main")
-createFarmModeBtn(tabFarm, "🗺️ Фарм (Под картой -3)", "Under")
-createFarmModeBtn(tabFarm, "⚡ Фарм (Плавный ТП)", "TP")
-
+createToggle(tabFarm, "💰 Монеты Auto Farm", false, function(s) CONFIG.AutoFarm = s end)
 createToggle(tabFarm, "🔄 Авто-Смерть (75 сек)", true, function(s) CONFIG.AutoReset = s end)
 createToggle(tabFarm, "🛡️ Анти-АФК", true, function(s) CONFIG.AntiAFK = s end)
 
@@ -593,6 +547,7 @@ createToggle(tabMisc, "🔄 Авто-Реконнект", true, function(s) CONF
 createToggle(tabMisc, "📦 Большой Хитбокс", false, function(s) CONFIG.BigHitbox = s end)
 createToggle(tabMisc, "🔫 Gun Grabber", false, function(s) CONFIG.GunGrabber = s end)
 createToggle(tabMisc, "🦘 Бесконечный прыжок", false, function(s) CONFIG.InfiniteJump = s end)
+createToggle(tabMisc, "🔪 Авто-Убийство (Kill Aura)", false, function(s) CONFIG.KillAura = s end)
 
 local hopBtn = Instance.new("TextButton", tabMisc)
 hopBtn.Size = UDim2.new(1, 0, 0, 35)
@@ -658,4 +613,4 @@ addSideBtn("💰 Автофарм", tabFarm)
 addSideBtn("👁️ Визуал", tabVisual)
 addSideBtn("⚙️ Миск", tabMisc)
 
-print("ExsutClub V47 загружен! Под картой (-3) + Задержки.")
+print("ExsutClub V49 загружен! Kill Aura + Fix Lobby.")
