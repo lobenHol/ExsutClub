@@ -1,15 +1,15 @@
 --============================================================
--- ExsutClub V57 | FIXED WORKING VERSION
+-- ExsutClub V58 | WORKING FARM + NICE UI
 --============================================================
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
-local TeleportService = game:GetService("TeleportService")
 local UIS = game:GetService("UserInputService")
+local TeleportService = game:GetService("TeleportService")
 local LP = Players.LocalPlayer
 
 local CONFIG = {
     AutoFarm = false,
-    Speed = 35,
+    Speed = 45,
     Noclip = true,
     ESP_Roles = true,
     AimbotSheriff = false,
@@ -17,8 +17,6 @@ local CONFIG = {
     GodMode = false,
     Fly = false,
     SpeedHack = false,
-    AutoReset = true,
-    ResetTime = 75,
     AntiAFK = true,
     RoleNotifier = true,
     AutoReconnect = true,
@@ -35,22 +33,9 @@ local roleCache = {}
 local flyVel
 local currentTarget = nil
 local nextTarget = nil
-local farmStartTime = nil
 local originalSizes = {}
 
--- 1. Проверка лобби
-local function isInLobby()
-    local gui = LP:FindFirstChild("PlayerGui")
-    if not gui then return true end
-    for _, v in ipairs(gui:GetDescendants()) do
-        if v:IsA("TextLabel") and (v.Text:find("Игра начинается") or v.Text:find("Waiting for your turn")) then
-            return true
-        end
-    end
-    return false
-end
-
--- 2. Поиск монет
+-- 1. Поиск монет
 local function getCoins()
     local list = {}
     if #collected > 500 then collected = {} end
@@ -62,7 +47,7 @@ local function getCoins()
     return list
 end
 
--- 3. Определение роли
+-- 2. Определение роли
 local function detectRole(plr)
     if not plr.Character then return "Innocent" end
     local attrRole = plr:GetAttribute("Role") or plr.Character:GetAttribute("Role")
@@ -88,7 +73,7 @@ local function detectRole(plr)
     return "Innocent"
 end
 
--- 4. ESP Ролей
+-- 3. ESP Ролей
 local function updateESP()
     for _, plr in ipairs(Players:GetPlayers()) do
         if plr ~= LP and plr.Character then
@@ -121,7 +106,7 @@ local function updateESP()
 end
 RunService.Heartbeat:Connect(updateESP)
 
--- 5. Уведомитель ролей
+-- 4. Уведомитель ролей
 local notified = false
 RunService.Heartbeat:Connect(function()
     if not CONFIG.RoleNotifier or notified then return end
@@ -142,7 +127,7 @@ LP.CharacterAdded:Connect(function()
     if flyVel then flyVel:Destroy(); flyVel = nil end
 end)
 
--- 6. Аимбот
+-- 5. Аимбот
 RunService.RenderStepped:Connect(function()
     local myHrp = LP.Character and LP.Character:FindFirstChild("HumanoidRootPart")
     if not myHrp then return end
@@ -164,7 +149,7 @@ RunService.RenderStepped:Connect(function()
     if target then workspace.CurrentCamera.CFrame = CFrame.new(workspace.CurrentCamera.CFrame.Position, target.Position) end
 end)
 
--- 7. Kill Aura
+-- 6. Kill Aura
 RunService.Heartbeat:Connect(function()
     if not CONFIG.KillAura then return end
     local char = LP.Character
@@ -184,14 +169,14 @@ RunService.Heartbeat:Connect(function()
     end
 end)
 
--- 8. Режим Бога
+-- 7. Режим Бога
 RunService.Heartbeat:Connect(function()
     if not CONFIG.GodMode then return end
     local hum = LP.Character and LP.Character:FindFirstChildOfClass("Humanoid")
     if hum then hum.Health = hum.MaxHealth end
 end)
 
--- 9. Big Hitbox
+-- 8. Big Hitbox
 RunService.Heartbeat:Connect(function()
     if not CONFIG.BigHitbox then return end
     local char = LP.Character
@@ -205,7 +190,7 @@ RunService.Heartbeat:Connect(function()
     end
 end)
 
--- 10. Gun Grabber
+-- 9. Gun Grabber
 task.spawn(function()
     while true do
         task.wait(0.5)
@@ -225,7 +210,7 @@ task.spawn(function()
     end
 end)
 
--- 11. Infinite Jump
+-- 10. Infinite Jump
 UIS.JumpRequest:Connect(function()
     if CONFIG.InfiniteJump then
         local char = LP.Character
@@ -236,7 +221,7 @@ UIS.JumpRequest:Connect(function()
     end
 end)
 
--- 12. Ноклип + Fly + Speed
+-- 11. Ноклип + Fly + Speed
 RunService.Stepped:Connect(function()
     if not LP.Character then return end
     if CONFIG.Noclip or CONFIG.AutoFarm or CONFIG.Fly then
@@ -274,26 +259,12 @@ RunService.RenderStepped:Connect(function()
     manualVel.Velocity = dir.Magnitude > 0 and dir.Unit * 50 or Vector3.new(0,0,0)
 end)
 
--- 13. СМАРТ-АВТОФАРМ
+-- 12. АВТОФАРМ (Рабочая версия)
 task.spawn(function()
     while true do
         if CONFIG.AutoFarm then
-            if isInLobby() then
-                task.wait(1)
-                continue
-            end
-
-            local bagCount = LP:GetAttribute("BagCount") or 0
-            if bagCount >= 40 then
-                task.wait(2)
-                continue
-            end
-
             local coins = getCoins()
-            if #coins == 0 then
-                task.wait(1)
-                continue
-            end
+            if #coins == 0 then task.wait(1); continue end
 
             local hrp = LP.Character and LP.Character:FindFirstChild("HumanoidRootPart")
             if hrp then
@@ -312,24 +283,13 @@ task.spawn(function()
                     if best then currentTarget = best end
                 end
 
-                if currentTarget and not nextTarget then
-                    for _, c in ipairs(coins) do
-                        if c ~= currentTarget and not collected[c] then
-                            nextTarget = c
-                            break
-                        end
-                    end
-                end
-
                 if currentTarget then
                     local dist = (currentTarget.Position - hrp.Position).Magnitude
                     if dist < 3 then
                         if flyVel then flyVel:Destroy(); flyVel = nil end
-                        task.wait(0.15)
+                        task.wait(0.1)
                         collected[currentTarget] = true
-                        currentTarget = nextTarget
-                        nextTarget = nil
-                        task.wait(0.05)
+                        currentTarget = nil
                     else
                         if not flyVel then
                             flyVel = Instance.new("BodyVelocity")
@@ -355,7 +315,7 @@ task.spawn(function()
     end
 end)
 
--- 14. Анти-АФК
+-- 13. Анти-АФК
 task.spawn(function()
     while true do
         task.wait(60)
@@ -366,7 +326,7 @@ task.spawn(function()
     end
 end)
 
--- 15. АВТО-РЕКОННЕКТ
+-- 14. АВТО-РЕКОННЕКТ
 LP.OnTeleport:Connect(function()
     if CONFIG.AutoFarm and CONFIG.AutoReconnect then
         task.wait(5)
@@ -374,7 +334,7 @@ LP.OnTeleport:Connect(function()
     end
 end)
 
--- 16. UI (Панель)
+-- 15. UI (Красивая панель)
 local gui = Instance.new("ScreenGui")
 gui.Name = "ExsutClubUI"
 gui.ResetOnSpawn = false
@@ -428,7 +388,7 @@ Instance.new("UICorner", topBar).CornerRadius = UDim.new(0, 10)
 local title = Instance.new("TextLabel")
 title.Size = UDim2.new(1, -80, 1, 0)
 title.BackgroundTransparency = 1
-title.Text = "❄ EXSUT CLUB | V57"
+title.Text = "❄ EXSUT CLUB | V58"
 title.TextColor3 = Color3.fromRGB(0, 170, 255)
 title.Font = Enum.Font.GothamBlack
 title.TextSize = 18
@@ -569,7 +529,7 @@ tabMisc.Visible = false
 Instance.new("UIListLayout", tabMisc).Padding = UDim.new(0, 8)
 
 createToggle(tabFarm, "💰 Монеты Auto Farm", false, function(s) CONFIG.AutoFarm = s end)
-createSlider(tabFarm, "Скорость фарма", 10, 100, 35, function(val) CONFIG.Speed = val end)
+createSlider(tabFarm, "Скорость фарма", 10, 100, 45, function(val) CONFIG.Speed = val end)
 createToggle(tabFarm, "🛡️ Анти-АФК", true, function(s) CONFIG.AntiAFK = s end)
 createToggle(tabFarm, "🛡️ Анти-Мардер", true, function(s) CONFIG.AntiMurderer = s end)
 
@@ -652,4 +612,4 @@ addSideBtn("💰 Автофарм", tabFarm)
 addSideBtn("👁️ Визуал", tabVisual)
 addSideBtn("⚙️ Миск", tabMisc)
 
-print("ExsutClub V57 загружен! Рабочая версия.")
+print("ExsutClub V58 загружен! Рабочий фарм + Красивая панель.")
