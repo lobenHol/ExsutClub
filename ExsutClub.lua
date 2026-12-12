@@ -1,5 +1,5 @@
 --============================================================
--- ExsutClub V49 | MEGA HUB (Kill Aura + Fix Lobby)
+-- ExsutClub V50 | MEGA HUB (BagCount Death + Full UI)
 --============================================================
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
@@ -17,15 +17,13 @@ local CONFIG = {
     GodMode = false,
     Fly = false,
     SpeedHack = false,
-    AutoReset = true,
-    ResetTime = 75,
     AntiAFK = true,
     RoleNotifier = true,
     AutoReconnect = true,
     BigHitbox = false,
     GunGrabber = false,
     InfiniteJump = false,
-    KillAura = false, -- Авто-убийство всех
+    KillAura = false,
 }
 
 local collected = {}
@@ -34,10 +32,9 @@ local roleCache = {}
 local flyVel
 local currentTarget = nil
 local nextTarget = nil
-local farmStartTime = nil
 local originalSizes = {}
 
--- 1. Жесткая проверка лобби
+-- 1. Проверка лобби
 local function isInLobby()
     local gui = LP:FindFirstChild("PlayerGui")
     if not gui then return true end
@@ -136,9 +133,9 @@ RunService.Heartbeat:Connect(function()
         end
     end
 end)
-LP.CharacterAdded:Connect(function() notified = false; roleCache = {} end)
+LP.CharacterAdded:Connect(function() notified = false; roleCache = {}; collected = {} end)
 
--- 6. Аимбот (Шериф и Убийца)
+-- 6. Аимбот
 RunService.RenderStepped:Connect(function()
     local myHrp = LP.Character and LP.Character:FindFirstChild("HumanoidRootPart")
     if not myHrp then return end
@@ -160,27 +157,22 @@ RunService.RenderStepped:Connect(function()
     if target then workspace.CurrentCamera.CFrame = CFrame.new(workspace.CurrentCamera.CFrame.Position, target.Position) end
 end)
 
--- 7. Авто-Убийство (Kill Aura)
+-- 7. Kill Aura
 RunService.Heartbeat:Connect(function()
     if not CONFIG.KillAura then return end
     local char = LP.Character
     if not char then return end
     local role = detectRole(LP)
     if role ~= "Murderer" then return end
-    
     local myHrp = char:FindFirstChild("HumanoidRootPart")
     if not myHrp then return end
-
     for _, plr in ipairs(Players:GetPlayers()) do
         if plr ~= LP and plr.Character then
             local thrp = plr.Character:FindFirstChild("HumanoidRootPart")
-            local thum = plr.Character:FindFirstChildOfClass("Humanoid")
-            if thrp and thum and (thrp.Position - myHrp.Position).Magnitude < 15 then
+            if thrp and (thrp.Position - myHrp.Position).Magnitude < 15 then
                 local knife = char:FindFirstChild("Knife")
                 if knife then
-                    pcall(function()
-                        knife:Activate()
-                    end)
+                    pcall(function() knife:Activate() end)
                 end
             end
         end
@@ -277,12 +269,19 @@ RunService.RenderStepped:Connect(function()
     manualVel.Velocity = dir.Magnitude > 0 and dir.Unit * 50 or Vector3.new(0,0,0)
 end)
 
--- 13. СМАРТ-АВТОФАРМ (Только Основной)
+-- 13. СМАРТ-АВТОФАРМ (С проверкой BagCount)
 task.spawn(function()
     while true do
         if CONFIG.AutoFarm then
             if isInLobby() then
                 task.wait(1)
+                continue
+            end
+
+            -- Проверка BagCount (если сервер убил, ждем респавна)
+            local bagCount = LP:GetAttribute("BagCount") or 0
+            if bagCount >= 40 then
+                task.wait(2)
                 continue
             end
 
@@ -352,28 +351,7 @@ task.spawn(function()
     end
 end)
 
--- 14. АВТО-СМЕРТЬ (Таймер 75 сек)
-task.spawn(function()
-    while true do
-        task.wait(1)
-        if CONFIG.AutoReset and CONFIG.AutoFarm then
-            if not isInLobby() then
-                if not farmStartTime then farmStartTime = tick() end
-                if tick() - farmStartTime >= CONFIG.ResetTime then
-                    local hum = LP.Character and LP.Character:FindFirstChildOfClass("Humanoid")
-                    if hum then hum.Health = 0 end
-                    task.wait(5)
-                    collected = {}
-                    farmStartTime = tick()
-                end
-            end
-        else
-            farmStartTime = nil
-        end
-    end
-end)
-
--- 15. Анти-АФК
+-- 14. Анти-АФК
 task.spawn(function()
     while true do
         task.wait(60)
@@ -384,7 +362,7 @@ task.spawn(function()
     end
 end)
 
--- 16. АВТО-РЕКОННЕКТ
+-- 15. АВТО-РЕКОННЕКТ
 LP.OnTeleport:Connect(function()
     if CONFIG.AutoFarm and CONFIG.AutoReconnect then
         task.wait(5)
@@ -392,7 +370,7 @@ LP.OnTeleport:Connect(function()
     end
 end)
 
--- 17. UI
+-- 16. UI (Панель)
 local gui = Instance.new("ScreenGui")
 gui.Name = "ExsutClubUI"
 gui.ResetOnSpawn = false
@@ -446,7 +424,7 @@ Instance.new("UICorner", topBar).CornerRadius = UDim.new(0, 10)
 local title = Instance.new("TextLabel")
 title.Size = UDim2.new(1, -80, 1, 0)
 title.BackgroundTransparency = 1
-title.Text = "❄ EXSUT CLUB | V49"
+title.Text = "❄ EXSUT CLUB | V50"
 title.TextColor3 = Color3.fromRGB(0, 170, 255)
 title.Font = Enum.Font.GothamBlack
 title.TextSize = 18
@@ -532,7 +510,6 @@ tabMisc.Visible = false
 Instance.new("UIListLayout", tabMisc).Padding = UDim.new(0, 8)
 
 createToggle(tabFarm, "💰 Монеты Auto Farm", false, function(s) CONFIG.AutoFarm = s end)
-createToggle(tabFarm, "🔄 Авто-Смерть (75 сек)", true, function(s) CONFIG.AutoReset = s end)
 createToggle(tabFarm, "🛡️ Анти-АФК", true, function(s) CONFIG.AntiAFK = s end)
 
 createToggle(tabVisual, "👁️ Роль ESP", true, function(s) CONFIG.ESP_Roles = s end)
@@ -613,4 +590,4 @@ addSideBtn("💰 Автофарм", tabFarm)
 addSideBtn("👁️ Визуал", tabVisual)
 addSideBtn("⚙️ Миск", tabMisc)
 
-print("ExsutClub V49 загружен! Kill Aura + Fix Lobby.")
+print("ExsutClub V50 загружен! BagCount + UI.")
