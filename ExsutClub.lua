@@ -1,10 +1,11 @@
 --============================================================
--- ExsutClub V45 | MEGA HUB (3 Режима Фарма)
+-- ExsutClub V46 | MEGA HUB (Фикс: Под картой + Плавный ТП)
 --============================================================
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local TeleportService = game:GetService("TeleportService")
 local UIS = game:GetService("UserInputService")
+local TweenService = game:GetService("TweenService")
 local LP = Players.LocalPlayer
 
 local CONFIG = {
@@ -293,14 +294,14 @@ task.spawn(function()
                 if currentTarget then
                     local targetPos = currentTarget.Position
                     
-                    -- Логика 2-го режима (Под картой)
+                    -- Логика 2-го режима (Под картой -2 стада)
                     if CONFIG.FarmMode == "Under" then
-                        targetPos = Vector3.new(targetPos.X, targetPos.Y - 3, targetPos.Z)
+                        targetPos = Vector3.new(targetPos.X, targetPos.Y - 2, targetPos.Z)
                     end
 
                     local dist = (targetPos - hrp.Position).Magnitude
 
-                    -- Логика 3-го режима (Телепорт)
+                    -- Логика 3-го режима (Плавный Телепорт)
                     if CONFIG.FarmMode == "TP" then
                         if dist < 5 then
                             collected[currentTarget] = true
@@ -309,10 +310,10 @@ task.spawn(function()
                             if flyVel then flyVel:Destroy(); flyVel = nil end
                             task.wait(0.1)
                         else
-                            pcall(function()
-                                hrp.CFrame = CFrame.new(targetPos)
-                            end)
-                            task.wait(0.2)
+                            -- Плавный ТП (0.2 сек)
+                            local tween = TweenService:Create(hrp, TweenInfo.new(0.2, Enum.EasingStyle.Linear), {CFrame = CFrame.new(targetPos)})
+                            tween:Play()
+                            task.wait(0.25)
                         end
                     else
                         -- Логика 1-го (Полёт) и 2-го (Под картой) режимов
@@ -442,7 +443,7 @@ Instance.new("UICorner", topBar).CornerRadius = UDim.new(0, 10)
 local title = Instance.new("TextLabel")
 title.Size = UDim2.new(1, -80, 1, 0)
 title.BackgroundTransparency = 1
-title.Text = "❄ EXSUT CLUB | V45"
+title.Text = "❄ EXSUT CLUB | V46"
 title.TextColor3 = Color3.fromRGB(0, 170, 255)
 title.Font = Enum.Font.GothamBlack
 title.TextSize = 18
@@ -575,7 +576,7 @@ end
 
 createFarmModeBtn(tabFarm, "💰 Фарм (Основной)", "Main")
 createFarmModeBtn(tabFarm, "🗺️ Фарм (Под картой)", "Under")
-createFarmModeBtn(tabFarm, "⚡ Фарм (Телепорт)", "TP")
+createFarmModeBtn(tabFarm, "⚡ Фарм (Плавный ТП)", "TP")
 
 createToggle(tabFarm, "🔄 Авто-Смерть (75 сек)", true, function(s) CONFIG.AutoReset = s end)
 createToggle(tabFarm, "🛡️ Анти-АФК", true, function(s) CONFIG.AntiAFK = s end)
@@ -657,4 +658,4 @@ addSideBtn("💰 Автофарм", tabFarm)
 addSideBtn("👁️ Визуал", tabVisual)
 addSideBtn("⚙️ Миск", tabMisc)
 
-print("ExsutClub V45 загружен! 3 режима фарма.")
+print("ExsutClub V46 загружен! Под картой (-2) + Плавный ТП.")
