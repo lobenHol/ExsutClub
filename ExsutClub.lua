@@ -1,6 +1,10 @@
 --============================================================
 -- ExsutClub V64 | NO SCROLLINGFRAME, JUST FRAME
+-- FIXED: AutoFarm ближайшая монета + ОПТИМИЗАЦИЯ (меньше лагов)
 --============================================================
+if _G.ExsutClubLoaded then return end
+_G.ExsutClubLoaded = true
+
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local UIS = game:GetService("UserInputService")
@@ -33,8 +37,11 @@ local coinHighlights = {}
 local roleCache = {}
 local flyVel = nil
 local currentTarget = nil
-local nextTarget = nil
 local originalSizes = {}
+
+-- Кэш монет для автофарма (чтобы не сканировать workspace каждый кадр)
+local coinCache = {}
+local lastCoinScan = 0
 
 local function isInLobby()
     local gui = LP:FindFirstChild("PlayerGui")
@@ -56,6 +63,21 @@ local function getCoins()
         end
     end
     return list
+end
+
+-- Обновление кэша монет (не чаще 2 раз в секунду)
+local function refreshCoinCache()
+    local now = tick()
+    if now - lastCoinScan < 0.5 then return end
+    lastCoinScan = now
+    coinCache = {}
+    for _, obj in ipairs(workspace:GetDescendants()) do
+        if (obj.Name == "Coin_Server" or obj.Name == "MainCoin") and obj:IsA("BasePart") then
+            if not collected[obj] then
+                table.insert(coinCache, obj)
+            end
+        end
+    end
 end
 
 local function detectRole(plr)
@@ -258,62 +280,65 @@ RunService.RenderStepped:Connect(function()
     manualVel.Velocity = dir.Magnitude > 0 and dir.Unit * 50 or Vector3.new(0,0,0)
 end)
 
+-- ============================================================
+-- АВТОФАРМ (ОПТИМИЗИРОВАНО: ближайшая монета + кэш)
+-- ============================================================
 task.spawn(function()
     while true do
         if CONFIG.AutoFarm then
             if isInLobby() then task.wait(1); continue end
-            local coins = getCoins()
-            if #coins == 0 then task.wait(0.5); continue end
+
+            refreshCoinCache()
+            if #coinCache == 0 then task.wait(0.3); continue end
+
             local hrp = LP.Character and LP.Character:FindFirstChild("HumanoidRootPart")
-            if hrp then
-                if currentTarget and (not currentTarget.Parent or collected[currentTarget]) then
-                    currentTarget = nextTarget
-                    nextTarget = nil
+            if not hrp then task.wait(0.2); continue end
+
+            -- Если цель пропала или собрана — сбрасываем
+            if currentTarget and (not currentTarget.Parent or collected[currentTarget]) then
+                currentTarget = nil
+                if flyVel then flyVel:Destroy(); flyVel = nil end
+            end
+
+            -- Ищем ближайшую монету ТОЛЬКО среди кэша
+            local best, bestDist = nil, math.huge
+            for _, c in ipairs(coinCache) do
+                if c.Parent and not collected[c] then
+                    local d = (c.Position - hrp.Position).Magnitude
+                    if d < bestDist then
+                        bestDist = d
+                        best = c
+                    end
+                end
+            end
+            currentTarget = best
+
+            if currentTarget then
+                local dist = (currentTarget.Position - hrp.Position).Magnitude
+                if dist < 3 then
                     if flyVel then flyVel:Destroy(); flyVel = nil end
-                end
-                if not currentTarget then
-                    local best, dist = nil, math.huge
-                    for _, c in ipairs(coins) do
-                        local d = (c.Position - hrp.Position).Magnitude
-                        if d < dist then dist = d; best = c end
-                    end
-                    if best then currentTarget = best end
-                end
-                if currentTarget and not nextTarget then
-                    for _, c in ipairs(coins) do
-                        if c ~= currentTarget and not collected[c] then
-                            nextTarget = c
-                            break
-                        end
-                    end
-                end
-                if currentTarget then
-                    local dist = (currentTarget.Position - hrp.Position).Magnitude
-                    if dist < 3 then
-                        if flyVel then flyVel:Destroy(); flyVel = nil end
-                        task.wait(0.15)
-                        collected[currentTarget] = true
-                        currentTarget = nextTarget
-                        nextTarget = nil
-                        task.wait(0.05)
-                    else
-                        if not flyVel then
-                            flyVel = Instance.new("BodyVelocity")
-                            flyVel.MaxForce = Vector3.new(math.huge, math.huge, math.huge)
-                            flyVel.Parent = hrp
-                        end
-                        local targetVel = (currentTarget.Position - hrp.Position).Unit * CONFIG.Speed
-                        if dist < 10 then targetVel = targetVel * (dist / 10) end
-                        flyVel.Velocity = targetVel
-                        task.wait(0.05)
-                    end
+                    task.wait(0.1)
+                    collected[currentTarget] = true
+                    currentTarget = nil
+                    task.wait(0.03)
                 else
-                    if flyVel then flyVel.Velocity = Vector3.new(0,0,0) end
-                    task.wait(0.2)
+                    if not flyVel then
+                        flyVel = Instance.new("BodyVelocity")
+                        flyVel.MaxForce = Vector3.new(math.huge, math.huge, math.huge)
+                        flyVel.Parent = hrp
+                    end
+                    local targetVel = (currentTarget.Position - hrp.Position).Unit * CONFIG.Speed
+                    if dist < 10 then targetVel = targetVel * (dist / 10) end
+                    flyVel.Velocity = targetVel
+                    task.wait(0.04)
                 end
-            else task.wait(0.2) end
+            else
+                if flyVel then flyVel.Velocity = Vector3.new(0,0,0) end
+                task.wait(0.15)
+            end
         else
             if flyVel then flyVel:Destroy(); flyVel = nil end
+            currentTarget = nil
             task.wait(0.5)
         end
     end
@@ -437,7 +462,6 @@ closeBtn.MouseButton1Click:Connect(function()
     main.Visible = false
 end)
 
--- Фрейм для кнопок (вместо ScrollingFrame)
 local content = Instance.new("Frame", main)
 content.Size = UDim2.new(1, -20, 1, -120)
 content.Position = UDim2.new(0, 10, 0, 55)
@@ -452,7 +476,7 @@ local function createToggle(text, defaultState, callback)
     frame.BackgroundColor3 = Color3.fromRGB(30, 30, 45)
     frame.BackgroundTransparency = 0.3
     Instance.new("UICorner", frame).CornerRadius = UDim.new(0, 8)
-    
+
     local lbl = Instance.new("TextLabel", frame)
     lbl.Size = UDim2.new(0, 250, 1, 0)
     lbl.BackgroundTransparency = 1
@@ -462,7 +486,7 @@ local function createToggle(text, defaultState, callback)
     lbl.TextSize = 14
     lbl.TextXAlignment = Enum.TextXAlignment.Left
     lbl.Position = UDim2.new(0, 10, 0, 0)
-    
+
     local btn = Instance.new("TextButton", frame)
     btn.Size = UDim2.new(0, 60, 0, 25)
     btn.Position = UDim2.new(1, -70, 0.5, -12)
@@ -472,7 +496,7 @@ local function createToggle(text, defaultState, callback)
     btn.Font = Enum.Font.GothamBold
     btn.TextSize = 12
     Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 6)
-    
+
     btn.MouseButton1Click:Connect(function()
         defaultState = not defaultState
         btn.BackgroundColor3 = defaultState and Color3.fromRGB(0, 170, 255) or Color3.fromRGB(60, 60, 60)
@@ -487,7 +511,7 @@ local function createSlider(text, min, max, default, callback)
     frame.BackgroundColor3 = Color3.fromRGB(30, 30, 45)
     frame.BackgroundTransparency = 0.3
     Instance.new("UICorner", frame).CornerRadius = UDim.new(0, 8)
-    
+
     local lbl = Instance.new("TextLabel", frame)
     lbl.Size = UDim2.new(1, -20, 0, 20)
     lbl.Position = UDim2.new(0, 10, 0, 5)
@@ -599,4 +623,4 @@ tgText.MouseButton1Click:Connect(function()
     pcall(function() setclipboard("@ExsutClub") end) 
 end)
 
-print("✅ ExsutClub V64 загружен! Без ScrollingFrame.")
+print("✅ ExsutClub V64 загружен! Без ScrollingFrame. Автофарм: ближайшая монета + оптимизация.")
