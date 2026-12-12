@@ -1,5 +1,5 @@
 --============================================================
--- ExsutClub V51 | PULSE HUB STYLE (Anti-Murderer + Speed)
+-- ExsutClub V52 | PULSE HUB STYLE (Anti-Murderer UnderMap)
 --============================================================
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
@@ -11,7 +11,7 @@ local LP = Players.LocalPlayer
 
 local CONFIG = {
     AutoFarm = false,
-    Speed = 35,
+    Speed = 50,
     Noclip = true,
     ESP_Roles = true,
     AimbotSheriff = false,
@@ -28,7 +28,6 @@ local CONFIG = {
     KillAura = false,
     AntiMurderer = true,
     LowGFX = false,
-    CustomCursor = false,
     HitboxDebug = false,
 }
 
@@ -41,6 +40,7 @@ local nextTarget = nil
 local originalSizes = {}
 local savedEffects = {}
 local debugBoxes = {}
+local isUnderMap = false
 
 -- 1. Проверка лобби
 local function isInLobby()
@@ -142,7 +142,7 @@ RunService.Heartbeat:Connect(function()
     end
 end)
 LP.CharacterAdded:Connect(function() 
-    notified = false; roleCache = {}; collected = {}; currentTarget = nil; nextTarget = nil; 
+    notified = false; roleCache = {}; collected = {}; currentTarget = nil; nextTarget = nil; isUnderMap = false
     if flyVel then flyVel:Destroy(); flyVel = nil end
 end)
 
@@ -278,7 +278,7 @@ RunService.RenderStepped:Connect(function()
     manualVel.Velocity = dir.Magnitude > 0 and dir.Unit * 50 or Vector3.new(0,0,0)
 end)
 
--- 13. Low GFX (Снижение визуальных эффектов)
+-- 13. Low GFX
 local function setLowEffects(enabled)
     for _, instance in ipairs(game:GetDescendants()) do
         if instance:IsA("ParticleEmitter") or instance:IsA("Trail") or instance:IsA("Beam") 
@@ -319,37 +319,7 @@ local function setHitboxDebug(enabled)
     end
 end
 
--- 15. Анти-Мардер (Обход убийцы)
-task.spawn(function()
-    while true do
-        task.wait(0.1)
-        if CONFIG.AntiMurderer and CONFIG.AutoFarm then
-            local hrp = LP.Character and LP.Character:FindFirstChild("HumanoidRootPart")
-            if hrp then
-                local murdererHrp = nil
-                for _, plr in ipairs(Players:GetPlayers()) do
-                    if plr ~= LP and plr.Character and detectRole(plr) == "Murderer" then
-                        murdererHrp = plr.Character:FindFirstChild("HumanoidRootPart")
-                        break
-                    end
-                end
-                if murdererHrp and (murdererHrp.Position - hrp.Position).Magnitude < 25 then
-                    local dirAway = (hrp.Position - murdererHrp.Position).Unit
-                    dirAway = Vector3.new(dirAway.X, 0, dirAway.Z).Unit -- Только горизонтально
-                    if not flyVel then
-                        flyVel = Instance.new("BodyVelocity")
-                        flyVel.MaxForce = Vector3.new(math.huge, math.huge, math.huge)
-                        flyVel.Parent = hrp
-                    end
-                    flyVel.Velocity = dirAway * 30
-                    task.wait(0.2)
-                end
-            end
-        end
-    end
-end)
-
--- 16. СМАРТ-АВТОФАРМ
+-- 15. СМАРТ-АВТОФАРМ (С обходом убийцы под картой)
 task.spawn(function()
     while true do
         if CONFIG.AutoFarm then
@@ -372,6 +342,32 @@ task.spawn(function()
 
             local hrp = LP.Character and LP.Character:FindFirstChild("HumanoidRootPart")
             if hrp then
+                -- Логика Анти-Мардера
+                local murdererHrp = nil
+                if CONFIG.AntiMurderer then
+                    for _, plr in ipairs(Players:GetPlayers()) do
+                        if plr ~= LP and plr.Character and detectRole(plr) == "Murderer" then
+                            murdererHrp = plr.Character:FindFirstChild("HumanoidRootPart")
+                            break
+                        end
+                    end
+                end
+
+                local needUnderMap = false
+                if murdererHrp and (murdererHrp.Position - hrp.Position).Magnitude < 25 then
+                    needUnderMap = true
+                end
+
+                if needUnderMap and not isUnderMap then
+                    -- Опускаемся под карту
+                    isUnderMap = true
+                    hrp.CFrame = CFrame.new(hrp.Position.X, hrp.Position.Y - 3, hrp.Position.Z)
+                elseif not needUnderMap and isUnderMap then
+                    -- Возвращаемся наверх
+                    isUnderMap = false
+                    hrp.CFrame = CFrame.new(hrp.Position.X, hrp.Position.Y + 3, hrp.Position.Z)
+                end
+
                 if currentTarget and (not currentTarget.Parent or collected[currentTarget]) then
                     currentTarget = nextTarget
                     nextTarget = nil
@@ -397,7 +393,13 @@ task.spawn(function()
                 end
 
                 if currentTarget then
-                    local dist = (currentTarget.Position - hrp.Position).Magnitude
+                    local targetPos = currentTarget.Position
+                    -- Если под картой, корректируем высоту
+                    if isUnderMap then
+                        targetPos = Vector3.new(targetPos.X, targetPos.Y - 3, targetPos.Z)
+                    end
+                    
+                    local dist = (targetPos - hrp.Position).Magnitude
                     if dist < 3 then
                         if flyVel then flyVel:Destroy(); flyVel = nil end
                         task.wait(0.15)
@@ -411,7 +413,7 @@ task.spawn(function()
                             flyVel.MaxForce = Vector3.new(math.huge, math.huge, math.huge)
                             flyVel.Parent = hrp
                         end
-                        local targetVel = (currentTarget.Position - hrp.Position).Unit * CONFIG.Speed
+                        local targetVel = (targetPos - hrp.Position).Unit * CONFIG.Speed
                         if dist < 10 then
                             targetVel = targetVel * (dist / 10)
                         end
@@ -430,7 +432,7 @@ task.spawn(function()
     end
 end)
 
--- 17. Анти-АФК
+-- 16. Анти-АФК
 task.spawn(function()
     while true do
         task.wait(60)
@@ -441,7 +443,7 @@ task.spawn(function()
     end
 end)
 
--- 18. АВТО-РЕКОННЕКТ
+-- 17. АВТО-РЕКОННЕКТ
 LP.OnTeleport:Connect(function()
     if CONFIG.AutoFarm and CONFIG.AutoReconnect then
         task.wait(5)
@@ -449,7 +451,7 @@ LP.OnTeleport:Connect(function()
     end
 end)
 
--- 19. UI (Pulse Hub Style)
+-- 18. UI (Pulse Hub Style)
 local gui = Instance.new("ScreenGui")
 gui.Name = "ExsutClubUI"
 gui.ResetOnSpawn = false
@@ -503,7 +505,7 @@ Instance.new("UICorner", topBar).CornerRadius = UDim.new(0, 10)
 local title = Instance.new("TextLabel")
 title.Size = UDim2.new(1, -80, 1, 0)
 title.BackgroundTransparency = 1
-title.Text = "❄ EXSUT CLUB | V51"
+title.Text = "❄ EXSUT CLUB | V52"
 title.TextColor3 = Color3.fromRGB(0, 170, 255)
 title.Font = Enum.Font.GothamBlack
 title.TextSize = 18
@@ -644,9 +646,9 @@ tabMisc.Visible = false
 Instance.new("UIListLayout", tabMisc).Padding = UDim.new(0, 8)
 
 createToggle(tabFarm, "💰 Монеты Auto Farm", false, function(s) CONFIG.AutoFarm = s end)
-createSlider(tabFarm, "Скорость фарма", 10, 100, 35, function(val) CONFIG.Speed = val end)
+createSlider(tabFarm, "Скорость фарма", 10, 100, 50, function(val) CONFIG.Speed = val end)
 createToggle(tabFarm, "🛡️ Анти-АФК", true, function(s) CONFIG.AntiAFK = s end)
-createToggle(tabFarm, "🛡️ Анти-Мардер", true, function(s) CONFIG.AntiMurderer = s end)
+createToggle(tabFarm, "🛡️ Анти-Мардер (Убегать)", true, function(s) CONFIG.AntiMurderer = s end)
 
 createToggle(tabVisual, "👁️ Роль ESP", true, function(s) CONFIG.ESP_Roles = s end)
 createToggle(tabVisual, "🎯 Аим (Убийца)", false, function(s) CONFIG.AimbotMurderer = s end)
@@ -729,4 +731,4 @@ addSideBtn("💰 Автофарм", tabFarm)
 addSideBtn("👁️ Визуал", tabVisual)
 addSideBtn("⚙️ Миск", tabMisc)
 
-print("ExsutClub V51 загружен! Pulse Hub Style + Anti-Murderer.")
+print("ExsutClub V52 загружен! Anti-Murderer UnderMap + Speed Slider.")
