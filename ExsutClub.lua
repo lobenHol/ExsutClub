@@ -1,5 +1,5 @@
 --============================================================
--- ExsutClub V61 | WORKING IN ORIGINAL MM2
+-- ExsutClub V62 | FIXED UI (Кнопки на месте)
 --============================================================
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
@@ -10,7 +10,7 @@ local LP = Players.LocalPlayer
 
 local CONFIG = {
     AutoFarm = false,
-    FarmMode = 2, -- 1 = TP, 2 = Fly, 3 = Under
+    FarmMode = 2,
     Speed = 45,
     ESP_Roles = true,
     ESP_Coins = true,
@@ -324,7 +324,7 @@ RunService.RenderStepped:Connect(function()
     manualVel.Velocity = dir.Magnitude > 0 and dir.Unit * 50 or Vector3.new(0,0,0)
 end)
 
--- 15. АВТОФАРМ (Без улёта вверх)
+-- 15. АВТОФАРМ
 task.spawn(function()
     while true do
         if CONFIG.AutoFarm then
@@ -361,7 +361,6 @@ task.spawn(function()
 
                 if currentTarget then
                     local dist = (currentTarget.Position - hrp.Position).Magnitude
-                    
                     if CONFIG.FarmMode == 1 then
                         if dist > 3 then
                             hrp.CFrame = CFrame.new(currentTarget.Position + Vector3.new(0, 2, 0))
@@ -408,9 +407,7 @@ task.spawn(function()
                     if flyVel then flyVel.Velocity = Vector3.new(0,0,0) end
                     task.wait(0.2)
                 end
-            else
-                task.wait(0.2)
-            end
+            else task.wait(0.2) end
         else
             if flyVel then flyVel:Destroy(); flyVel = nil end
             task.wait(0.5)
@@ -418,7 +415,7 @@ task.spawn(function()
     end
 end)
 
--- 16. АВТО-СМЕРТЬ (При полном мешке)
+-- 16. АВТО-СМЕРТЬ
 task.spawn(function()
     while true do
         task.wait(1)
@@ -440,9 +437,7 @@ task.spawn(function()
         task.wait(60)
         if CONFIG.AntiAFK then
             local hum = LP.Character and LP.Character:FindFirstChildOfClass("Humanoid")
-            if hum then
-                hum:Move(Vector3.new(math.random(-1,1), 0, math.random(-1,1)), Vector3.new(0,0,0))
-            end
+            if hum then hum:Move(Vector3.new(math.random(-1,1), 0, math.random(-1,1)), Vector3.new(0,0,0)) end
         end
     end
 end)
@@ -479,7 +474,7 @@ LP.OnTeleport:Connect(function()
     end
 end)
 
--- 20. UI (Красивая панель)
+-- 20. UI
 local gui = Instance.new("ScreenGui")
 gui.Name = "ExsutClubUI"
 gui.ResetOnSpawn = false
@@ -539,7 +534,7 @@ Instance.new("UICorner", topBar).CornerRadius = UDim.new(0, 15)
 local title = Instance.new("TextLabel")
 title.Size = UDim2.new(1, -80, 1, 0)
 title.BackgroundTransparency = 1
-title.Text = "❄ EXSUT CLUB | V61"
+title.Text = "❄ EXSUT CLUB | V62"
 title.TextColor3 = Color3.fromRGB(0, 170, 255)
 title.Font = Enum.Font.GothamBlack
 title.TextSize = 20
@@ -585,8 +580,23 @@ content.Position = UDim2.new(0, 170, 0, 60)
 content.BackgroundTransparency = 1
 content.Parent = main
 
+-- Функция для создания вкладок (правильная привязка к content)
+local tabs = {}
+local function createTab(name)
+    local tab = Instance.new("Frame", content) -- ВАЖНО: parent = content
+    tab.Size = UDim2.new(1, 0, 1, 0)
+    tab.BackgroundTransparency = 1
+    tab.Visible = false
+    local layout = Instance.new("UIListLayout", tab)
+    layout.Padding = UDim.new(0, 8)
+    layout.SortOrder = Enum.SortOrder.LayoutOrder
+    tabs[name] = tab
+    return tab
+end
+
+-- Функция создания переключателя
 local function createToggle(parent, text, defaultState, callback)
-    local frame = Instance.new("Frame")
+    local frame = Instance.new("Frame", parent)
     frame.Size = UDim2.new(1, 0, 0, 40)
     frame.BackgroundColor3 = Color3.fromRGB(30, 30, 45)
     frame.BackgroundTransparency = 0.3
@@ -622,15 +632,16 @@ local function createToggle(parent, text, defaultState, callback)
     end)
 end
 
+-- Функция создания ползунка
 local function createSlider(parent, text, min, max, default, callback)
-    local frame = Instance.new("Frame")
+    local frame = Instance.new("Frame", parent)
     frame.Size = UDim2.new(1, 0, 0, 55)
     frame.BackgroundColor3 = Color3.fromRGB(30, 30, 45)
     frame.BackgroundTransparency = 0.3
     frame.Parent = parent
     Instance.new("UICorner", frame).CornerRadius = UDim.new(0, 8)
     
-    local lbl = Instance.new("TextLabel")
+    local lbl = Instance.new("TextLabel", frame)
     lbl.Size = UDim2.new(1, -20, 0, 20)
     lbl.Position = UDim2.new(0, 10, 0, 5)
     lbl.BackgroundTransparency = 1
@@ -641,20 +652,20 @@ local function createSlider(parent, text, min, max, default, callback)
     lbl.TextXAlignment = Enum.TextXAlignment.Left
     lbl.Parent = frame
 
-    local bar = Instance.new("Frame")
+    local bar = Instance.new("Frame", frame)
     bar.Size = UDim2.new(1, -20, 0, 6)
     bar.Position = UDim2.new(0, 10, 0, 30)
     bar.BackgroundColor3 = Color3.fromRGB(60, 60, 60)
     bar.Parent = frame
     Instance.new("UICorner", bar).CornerRadius = UDim.new(1, 0)
 
-    local fill = Instance.new("Frame")
+    local fill = Instance.new("Frame", bar)
     fill.Size = UDim2.new((default - min)/(max - min), 0, 1, 0)
     fill.BackgroundColor3 = Color3.fromRGB(0, 170, 255)
     fill.Parent = bar
     Instance.new("UICorner", fill).CornerRadius = UDim.new(1, 0)
 
-    local knob = Instance.new("Frame")
+    local knob = Instance.new("Frame", bar)
     knob.Size = UDim2.new(0, 16, 0, 16)
     knob.Position = UDim2.new((default - min)/(max - min), -8, 0.5, -8)
     knob.BackgroundColor3 = Color3.new(1,1,1)
@@ -689,19 +700,7 @@ local function createSlider(parent, text, min, max, default, callback)
     end)
 end
 
-local tabs = {}
-local function createTab(name)
-    local tab = Instance.new("Frame", content)
-    tab.Size = UDim2.new(1, 0, 1, 0)
-    tab.BackgroundTransparency = 1
-    tab.Visible = false
-    local layout = Instance.new("UIListLayout", tab)
-    layout.Padding = UDim.new(0, 8)
-    layout.SortOrder = Enum.SortOrder.LayoutOrder
-    tabs[name] = tab
-    return tab
-end
-
+-- Создание вкладок
 local tabFarm = createTab("Фарм")
 createToggle(tabFarm, "💰 Авто Фарм", false, function(s) CONFIG.AutoFarm = s end)
 createSlider(tabFarm, "⚡ Скорость", 10, 100, 45, function(val) CONFIG.Speed = val end)
@@ -739,6 +738,7 @@ hopBtn.MouseButton1Click:Connect(function()
     pcall(function() TeleportService:Teleport(game.PlaceId, LP) end)
 end)
 
+-- Нижняя панель
 local bottomFrame = Instance.new("Frame", main)
 bottomFrame.Size = UDim2.new(1, 0, 0, 55)
 bottomFrame.Position = UDim2.new(0, 0, 1, -55)
@@ -769,6 +769,7 @@ tgText.MouseButton1Click:Connect(function()
     pcall(function() setclipboard("@ExsutClub") end) 
 end)
 
+-- Кнопки навигации
 local function addSideBtn(text, frameToOpen)
     local b = Instance.new("TextButton", sideBar)
     b.Size = UDim2.new(0, 130, 0, 35)
@@ -792,5 +793,4 @@ addSideBtn("⚙️ Миск", tabMisc)
 
 tabFarm.Visible = true
 
-print("✅ ExsutClub V61 загружен!")
-print("📋 3 режима фарма, Авто-Смерть, ESP")
+print("✅ ExsutClub V62 загружен! Кнопки на месте.")
