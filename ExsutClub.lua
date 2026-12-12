@@ -1,5 +1,5 @@
 --============================================================
--- ExsutClub V39 | MEGA HUB (Стабильный фарм + Проверка лобби)
+-- ExsutClub V43 | SMART FARM (Без авто-хопа)
 --============================================================
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
@@ -9,7 +9,7 @@ local LP = Players.LocalPlayer
 
 local CONFIG = {
     AutoFarm = false,
-    Speed = 25,
+    Speed = 35,
     Noclip = true,
     ESP_Roles = true,
     SilentAim = false,
@@ -17,11 +17,10 @@ local CONFIG = {
     Fly = false,
     SpeedHack = false,
     AutoReset = true,
-    ResetTime = 90,
     AntiAFK = true,
     RoleNotifier = true,
     AutoReconnect = true,
-    AntiMurderer = false, -- Выключено по умолчанию, чтобы не мешать
+    AntiMurderer = false,
     BigHitbox = false,
     GunGrabber = false,
     InfiniteJump = false,
@@ -32,10 +31,10 @@ local highlights = {}
 local roleCache = {}
 local flyVel
 local currentTarget = nil
-local farmStartTime = nil
+local nextTarget = nil
 local originalSizes = {}
 
--- 1. Функция проверки лобби
+-- 1. Проверка лобби
 local function isInLobby()
     local gui = LP:FindFirstChild("PlayerGui")
     if not gui then return true end
@@ -248,7 +247,7 @@ RunService.RenderStepped:Connect(function()
     manualVel.Velocity = dir.Magnitude > 0 and dir.Unit * 50 or Vector3.new(0,0,0)
 end)
 
--- 12. АВТОФАРМ (Стабильный, без защит от мардера)
+-- 12. СМАРТ-АВТОФАРМ
 task.spawn(function()
     while true do
         if CONFIG.AutoFarm then
@@ -266,7 +265,8 @@ task.spawn(function()
             local hrp = LP.Character and LP.Character:FindFirstChild("HumanoidRootPart")
             if hrp then
                 if currentTarget and (not currentTarget.Parent or collected[currentTarget]) then
-                    currentTarget = nil
+                    currentTarget = nextTarget
+                    nextTarget = nil
                     if flyVel then flyVel:Destroy(); flyVel = nil end
                 end
 
@@ -279,28 +279,41 @@ task.spawn(function()
                     if best then currentTarget = best end
                 end
 
+                if currentTarget and not nextTarget then
+                    for _, c in ipairs(coins) do
+                        if c ~= currentTarget and not collected[c] then
+                            nextTarget = c
+                            break
+                        end
+                    end
+                end
+
                 if currentTarget then
                     local dist = (currentTarget.Position - hrp.Position).Magnitude
                     if dist < 3 then
                         collected[currentTarget] = true
-                        currentTarget = nil
+                        currentTarget = nextTarget
+                        nextTarget = nil
                         if flyVel then flyVel:Destroy(); flyVel = nil end
-                        task.wait(0.1)
+                        task.wait(0.05)
                     else
                         if not flyVel then
                             flyVel = Instance.new("BodyVelocity")
                             flyVel.MaxForce = Vector3.new(math.huge, math.huge, math.huge)
                             flyVel.Parent = hrp
                         end
-                        local dir = (currentTarget.Position - hrp.Position).Unit
-                        flyVel.Velocity = dir * CONFIG.Speed
-                        task.wait(0.1)
+                        local targetVel = (currentTarget.Position - hrp.Position).Unit * CONFIG.Speed
+                        if dist < 10 then
+                            targetVel = targetVel * (dist / 10)
+                        end
+                        flyVel.Velocity = targetVel
+                        task.wait(0.05)
                     end
                 else
                     if flyVel then flyVel.Velocity = Vector3.new(0,0,0) end
-                    task.wait(0.5)
+                    task.wait(0.2)
                 end
-            else task.wait(0.5) end
+            else task.wait(0.2) end
         else
             if flyVel then flyVel:Destroy(); flyVel = nil end
             task.wait(0.5)
@@ -308,23 +321,45 @@ task.spawn(function()
     end
 end)
 
--- 13. АВТО-СМЕРТЬ
+-- 13. МГНОВЕННАЯ СМЕРТЬ
 task.spawn(function()
     while true do
-        task.wait(1)
+        task.wait(0.2)
         if CONFIG.AutoReset and CONFIG.AutoFarm then
             if not isInLobby() then
-                if not farmStartTime then farmStartTime = tick() end
-                if tick() - farmStartTime >= CONFIG.ResetTime then
+                local leaderstats = LP:FindFirstChild("leaderstats")
+                local isFull = false
+                
+                if leaderstats then
+                    local coins = leaderstats:FindFirstChild("Coins") or leaderstats:FindFirstChild("Монеты")
+                    if coins and coins:IsA("IntValue") and coins.Value >= 40 then isFull = true end
+                end
+                
+                local gui = LP:FindFirstChild("PlayerGui") and LP.PlayerGui:FindFirstChild("MainGUI")
+                if gui then
+                    local gameUi = gui:FindFirstChild("Game")
+                    if gameUi then
+                        local coinBags = gameUi:FindFirstChild("CoinBags")
+                        if coinBags then
+                            local container = coinBags:FindFirstChild("Container")
+                            if container then
+                                local snowToken = container:FindFirstChild("SnowToken")
+                                if snowToken then
+                                    local fullIcon = snowToken:FindFirstChild("FullBagIcon")
+                                    if fullIcon and fullIcon.Visible then isFull = true end
+                                end
+                            end
+                        end
+                    end
+                end
+
+                if isFull then
                     local hum = LP.Character and LP.Character:FindFirstChildOfClass("Humanoid")
                     if hum then hum.Health = 0 end
-                    task.wait(5)
+                    task.wait(3)
                     collected = {}
-                    farmStartTime = tick()
                 end
             end
-        else
-            farmStartTime = nil
         end
     end
 end)
@@ -402,7 +437,7 @@ Instance.new("UICorner", topBar).CornerRadius = UDim.new(0, 10)
 local title = Instance.new("TextLabel")
 title.Size = UDim2.new(1, -80, 1, 0)
 title.BackgroundTransparency = 1
-title.Text = "❄ EXSUT CLUB | V39"
+title.Text = "❄ EXSUT CLUB | V43"
 title.TextColor3 = Color3.fromRGB(0, 170, 255)
 title.Font = Enum.Font.GothamBlack
 title.TextSize = 18
@@ -487,11 +522,8 @@ tabMisc.BackgroundTransparency = 1
 tabMisc.Visible = false
 Instance.new("UIListLayout", tabMisc).Padding = UDim.new(0, 8)
 
-createToggle(tabFarm, "💰 Монеты Auto Farm", false, function(s) 
-    CONFIG.AutoFarm = s 
-    if s then farmStartTime = tick() else farmStartTime = nil end
-end)
-createToggle(tabFarm, "🔄 Авто-Смерть (90 сек)", true, function(s) CONFIG.AutoReset = s end)
+createToggle(tabFarm, "💰 Монеты Auto Farm", false, function(s) CONFIG.AutoFarm = s end)
+createToggle(tabFarm, "🔄 Авто-Смерть (Мгновенно)", true, function(s) CONFIG.AutoReset = s end)
 createToggle(tabFarm, "🛡️ Анти-АФК", true, function(s) CONFIG.AntiAFK = s end)
 
 createToggle(tabVisual, "👁️ Роль ESP", true, function(s) CONFIG.ESP_Roles = s end)
@@ -501,7 +533,6 @@ createToggle(tabVisual, "🌀 Fly + Noclip", false, function(s) CONFIG.Fly = s e
 createToggle(tabMisc, "🛡️ Режим Бога", false, function(s) CONFIG.GodMode = s end)
 createToggle(tabMisc, "🏃 Speed Hack", false, function(s) CONFIG.SpeedHack = s end)
 createToggle(tabMisc, "🔔 Уведомитель роли", true, function(s) CONFIG.RoleNotifier = s end)
-createToggle(tabMisc, "🛡️ Анти-Мардер (Убегать)", false, function(s) CONFIG.AntiMurderer = s end)
 createToggle(tabMisc, "🔄 Авто-Реконнект", true, function(s) CONFIG.AutoReconnect = s end)
 createToggle(tabMisc, "📦 Большой Хитбокс", false, function(s) CONFIG.BigHitbox = s end)
 createToggle(tabMisc, "🔫 Gun Grabber", false, function(s) CONFIG.GunGrabber = s end)
@@ -571,4 +602,4 @@ addSideBtn("💰 Автофарм", tabFarm)
 addSideBtn("👁️ Визуал", tabVisual)
 addSideBtn("⚙️ Миск", tabMisc)
 
-print("ExsutClub V39 загружен! Стабильный фарм восстановлен.")
+print("ExsutClub V43 загружен! Хоп по игрокам убран (только кнопка).")
