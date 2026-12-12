@@ -1,39 +1,47 @@
 --============================================================
--- ExsutClub V54 | STANDALONE (Без Shamrock)
+-- ExsutClub V55 | FULL CHEAT HUB (3 Farm Modes + All Features)
 --============================================================
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local UIS = game:GetService("UserInputService")
-local VirtualUser = game:GetService("VirtualUser")
 local TeleportService = game:GetService("TeleportService")
+local VirtualUser = game:GetService("VirtualUser")
 local LP = Players.LocalPlayer
 local Camera = workspace.CurrentCamera
 
 local CONFIG = {
-    AutoFarm = false,
-    FarmSpeed = 1.8,
-    Fly = false,
-    FlySpeed = 50,
-    ESP_Roles = true,
-    Aimbot_Murderer = false,
+    -- Farm
+    FarmMode = "None", -- "Main", "Under", "TP"
+    Speed = 35,
+    Noclip = true,
+    AntiMurderer = true,
+    AntiAFK = true,
+    -- Combat
     Aimbot_Sheriff = false,
+    Aimbot_Murderer = false,
     KillAura = false,
     KnifeRange = 25,
-    GodMode = false,
-    AntiAFK = true,
-    AntiMurderer = true,
-    WalkSpeed = 16,
-    JumpPower = 50,
+    -- Visual
+    ESP_Roles = true,
     Xray = false,
-    AutoReconnect = true,
-    BigHitbox = false,
+    Fullbright = false,
+    -- Misc
+    GodMode = false,
+    Fly = false,
+    FlySpeed = 50,
+    AntiFling = true,
+    Music = false,
     GunGrabber = false,
+    BigHitbox = false,
+    AutoReconnect = true,
 }
 
 local highlights = {}
 local roleCache = {}
 local flyVel
 local collected = {}
+local isUnderMap = false
+local musicSound = nil
 
 -- 1. Анти-АФК
 LP.Idled:Connect(function()
@@ -223,11 +231,95 @@ local function GodMode()
     end
 end
 
--- 10. Автофарм (С задержкой)
+-- 10. Анти-Флинг
+RunService.Heartbeat:Connect(function()
+    if not CONFIG.AntiFling then return end
+    local char = LP.Character
+    if not char then return end
+    local hrp = char:FindFirstChild("HumanoidRootPart")
+    if hrp then
+        local bav = hrp:FindFirstChild("BodyAngularVelocity")
+        if bav then bav:Destroy() end
+    end
+end)
+
+-- 11. Xray
+RunService.Heartbeat:Connect(function()
+    if not CONFIG.Xray then return end
+    for _, v in ipairs(workspace:GetDescendants()) do
+        if v:IsA("BasePart") and not v.Parent:FindFirstChild("Humanoid") then
+            v.LocalTransparencyModifier = 0.75
+        end
+    end
+end)
+
+-- 12. Fullbright
+RunService.Heartbeat:Connect(function()
+    if not CONFIG.Fullbright then return end
+    game:GetService("Lighting").Ambient = Color3.fromRGB(255, 255, 255)
+    game:GetService("Lighting").OutdoorAmbient = Color3.fromRGB(255, 255, 255)
+end)
+
+-- 13. Музыка
 task.spawn(function()
     while true do
-        task.wait(CONFIG.FarmSpeed)
-        if CONFIG.AutoFarm then
+        task.wait(1)
+        if CONFIG.Music then
+            if not musicSound then
+                musicSound = Instance.new("Sound")
+                musicSound.SoundId = "rbxassetid://9046863579" -- Пример ID
+                musicSound.Looped = true
+                musicSound.Volume = 0.5
+                musicSound.Parent = workspace
+                musicSound:Play()
+            end
+        else
+            if musicSound then
+                musicSound:Destroy()
+                musicSound = nil
+            end
+        end
+    end
+end)
+
+-- 14. Gun Grabber
+task.spawn(function()
+    while true do
+        task.wait(0.5)
+        if CONFIG.GunGrabber then
+            local hrp = LP.Character and LP.Character:FindFirstChild("HumanoidRootPart")
+            if hrp then
+                for _, obj in ipairs(workspace:GetDescendants()) do
+                    if obj:IsA("Tool") and (obj.Name:lower():find("gun") or obj.Name:lower():find("revolver")) then
+                        if obj:FindFirstChild("Handle") then
+                            hrp.CFrame = CFrame.new(obj.Handle.Position + Vector3.new(0, 3, 0))
+                            break
+                        end
+                    end
+                end
+            end
+        end
+    end
+end)
+
+-- 15. Big Hitbox
+RunService.Heartbeat:Connect(function()
+    if not CONFIG.BigHitbox then return end
+    local char = LP.Character
+    if not char then return end
+    for _, p in ipairs(char:GetDescendants()) do
+        if p:IsA("BasePart") then
+            p.Size = Vector3.new(6, 6, 6)
+            p.Transparency = 0.5
+        end
+    end
+end)
+
+-- 16. АВТОФАРМ (3 РЕЖИМА)
+task.spawn(function()
+    while true do
+        task.wait(0.5)
+        if CONFIG.FarmMode ~= "None" then
             if isInLobby() then
                 task.wait(1)
                 continue
@@ -249,10 +341,22 @@ task.spawn(function()
                         end
                     end
                     if murdererHrp and (murdererHrp.Position - hrp.Position).Magnitude < 25 then
-                        local dirAway = (hrp.Position - murdererHrp.Position).Unit
-                        hrp.CFrame = CFrame.new(hrp.Position + dirAway * 10)
-                        task.wait(0.2)
-                        continue
+                        if CONFIG.FarmMode == "Main" then
+                            -- Отлетаем
+                            local dirAway = (hrp.Position - murdererHrp.Position).Unit
+                            hrp.CFrame = CFrame.new(hrp.Position + dirAway * 10)
+                            task.wait(0.2)
+                            continue
+                        elseif CONFIG.FarmMode == "Under" then
+                            -- Опускаемся под карту
+                            hrp.CFrame = CFrame.new(hrp.Position.X, hrp.Position.Y - 3, hrp.Position.Z)
+                            isUnderMap = true
+                            task.wait(0.2)
+                        end
+                    elseif isUnderMap then
+                        -- Возвращаемся наверх
+                        hrp.CFrame = CFrame.new(hrp.Position.X, hrp.Position.Y + 3, hrp.Position.Z)
+                        isUnderMap = false
                     end
                 end
 
@@ -264,20 +368,69 @@ task.spawn(function()
                 end
 
                 if best then
-                    hrp.CFrame = CFrame.new(best.Position - Vector3.new(0, 2.5, 0)) * CFrame.Angles(0, 0, math.rad(180))
-                    task.wait(0.1)
+                    if CONFIG.FarmMode == "Main" then
+                        -- Плавный полет
+                        if not flyVel then
+                            flyVel = Instance.new("BodyVelocity")
+                            flyVel.MaxForce = Vector3.new(math.huge, math.huge, math.huge)
+                            flyVel.Parent = hrp
+                        end
+                        local targetPos = best.Position
+                        if isUnderMap then
+                            targetPos = Vector3.new(targetPos.X, targetPos.Y - 3, targetPos.Z)
+                        end
+                        local dir = (targetPos - hrp.Position).Unit
+                        flyVel.Velocity = dir * CONFIG.Speed
+                    elseif CONFIG.FarmMode == "Under" then
+                        -- Под картой
+                        hrp.CFrame = CFrame.new(best.Position.X, best.Position.Y - 3, best.Position.Z)
+                        task.wait(0.15)
+                    elseif CONFIG.FarmMode == "TP" then
+                        -- Телепорт
+                        hrp.CFrame = CFrame.new(best.Position - Vector3.new(0, 2.5, 0))
+                        task.wait(0.15)
+                    end
+                    task.wait(0.05)
+                else
+                    task.wait(0.2)
                 end
             end
+        else
+            if flyVel then flyVel:Destroy(); flyVel = nil end
+            task.wait(0.5)
         end
     end
 end)
 
--- 11. UI (Standalone)
+-- 17. АВТО-РЕКОННЕКТ
+LP.OnTeleport:Connect(function()
+    if CONFIG.FarmMode ~= "None" and CONFIG.AutoReconnect then
+        task.wait(5)
+        pcall(function() TeleportService:Teleport(game.PlaceId, LP) end)
+    end
+end)
+
+-- 18. UI (Панель)
 local gui = Instance.new("ScreenGui")
 gui.Name = "ExsutClubUI"
 gui.ResetOnSpawn = false
 gui.IgnoreGuiInset = true
 gui.Parent = LP:WaitForChild("PlayerGui")
+
+local openBtn = Instance.new("TextButton")
+openBtn.Size = UDim2.new(0, 200, 0, 40)
+openBtn.Position = UDim2.new(0.5, -100, 0, 20)
+openBtn.BackgroundColor3 = Color3.fromRGB(10, 10, 15)
+openBtn.Text = "❄ ОТКРЫТЬ МЕНЮ ❄"
+openBtn.TextColor3 = Color3.fromRGB(0, 170, 255)
+openBtn.Font = Enum.Font.GothamBold
+openBtn.TextSize = 16
+openBtn.Visible = false
+openBtn.Parent = gui
+Instance.new("UICorner", openBtn).CornerRadius = UDim.new(0, 8)
+local sStroke = Instance.new("UIStroke", openBtn)
+sStroke.Color = Color3.fromRGB(0, 170, 255)
+sStroke.Thickness = 2
 
 local main = Instance.new("Frame")
 main.Size = UDim2.new(0, 520, 0, 420)
@@ -311,7 +464,7 @@ Instance.new("UICorner", topBar).CornerRadius = UDim.new(0, 10)
 local title = Instance.new("TextLabel")
 title.Size = UDim2.new(1, -80, 1, 0)
 title.BackgroundTransparency = 1
-title.Text = "❄ EXSUT CLUB | V54"
+title.Text = "❄ EXSUT CLUB | V55"
 title.TextColor3 = Color3.fromRGB(0, 170, 255)
 title.Font = Enum.Font.GothamBlack
 title.TextSize = 18
@@ -327,7 +480,9 @@ closeBtn.Text = "X"
 closeBtn.TextColor3 = Color3.new(1,1,1)
 closeBtn.Parent = topBar
 Instance.new("UICorner", closeBtn).CornerRadius = UDim.new(0, 6)
-closeBtn.MouseButton1Click:Connect(function() gui.Enabled = false end)
+
+closeBtn.MouseButton1Click:Connect(function() main.Visible = false; openBtn.Visible = true end)
+openBtn.MouseButton1Click:Connect(function() main.Visible = true; openBtn.Visible = false end)
 
 local sideBar = Instance.new("Frame")
 sideBar.Size = UDim2.new(0, 140, 1, -80)
@@ -432,6 +587,7 @@ local function createSlider(parent, text, min, max, default, callback)
     end)
 end
 
+-- Вкладки
 local tabFarm = Instance.new("Frame", content)
 tabFarm.Size = UDim2.new(1, 0, 1, 0)
 tabFarm.BackgroundTransparency = 1
@@ -449,8 +605,55 @@ tabMisc.BackgroundTransparency = 1
 tabMisc.Visible = false
 Instance.new("UIListLayout", tabMisc).Padding = UDim.new(0, 8)
 
-createToggle(tabFarm, "💰 Монеты Auto Farm", false, function(s) CONFIG.AutoFarm = s end)
-createSlider(tabFarm, "Скорость фарма", 1, 5, 2, function(val) CONFIG.FarmSpeed = val end)
+-- Функция для режимов фарма
+local function createFarmModeBtn(parent, text, mode)
+    local frame = Instance.new("Frame")
+    frame.Size = UDim2.new(1, 0, 0, 35)
+    frame.BackgroundTransparency = 1
+    frame.Parent = parent
+    local lbl = Instance.new("TextLabel", frame)
+    lbl.Size = UDim2.new(0, 200, 1, 0)
+    lbl.BackgroundTransparency = 1
+    lbl.Text = text
+    lbl.TextColor3 = Color3.fromRGB(220, 220, 220)
+    lbl.Font = Enum.Font.Gotham
+    lbl.TextSize = 14
+    lbl.TextXAlignment = Enum.TextXAlignment.Left
+    local btn = Instance.new("TextButton", frame)
+    btn.Size = UDim2.new(0, 50, 0, 24)
+    btn.Position = UDim2.new(1, -50, 0, 5)
+    btn.BackgroundColor3 = Color3.fromRGB(40, 40, 40)
+    btn.Text = "ВЫКЛ"
+    btn.TextColor3 = Color3.new(1,1,1)
+    btn.Font = Enum.Font.GothamBold
+    btn.TextSize = 12
+    Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 4)
+    btn.MouseButton1Click:Connect(function()
+        if CONFIG.FarmMode == mode then
+            CONFIG.FarmMode = "None"
+            btn.BackgroundColor3 = Color3.fromRGB(40, 40, 40)
+            btn.Text = "ВЫКЛ"
+        else
+            CONFIG.FarmMode = mode
+            btn.BackgroundColor3 = Color3.fromRGB(0, 170, 255)
+            btn.Text = "ВКЛ"
+            for _, child in ipairs(parent:GetChildren()) do
+                if child:IsA("Frame") then
+                    local b = child:FindFirstChildWhichIsA("TextButton")
+                    if b and b ~= btn then
+                        b.BackgroundColor3 = Color3.fromRGB(40, 40, 40)
+                        b.Text = "ВЫКЛ"
+                    end
+                end
+            end
+        end
+    end)
+end
+
+createFarmModeBtn(tabFarm, "💰 Фарм (Основной)", "Main")
+createFarmModeBtn(tabFarm, "🗺️ Фарм (Под картой)", "Under")
+createFarmModeBtn(tabFarm, "⚡ Фарм (Телепорт)", "TP")
+createSlider(tabFarm, "Скорость фарма", 10, 100, 35, function(val) CONFIG.Speed = val end)
 createToggle(tabFarm, "🛡️ Анти-АФК", true, function(s) CONFIG.AntiAFK = s end)
 createToggle(tabFarm, "🛡️ Анти-Мардер", true, function(s) CONFIG.AntiMurderer = s end)
 
@@ -458,14 +661,16 @@ createToggle(tabVisual, "👁️ Роль ESP", true, function(s) CONFIG.ESP_Rol
 createToggle(tabVisual, "🎯 Аим (Убийца)", false, function(s) CONFIG.Aimbot_Murderer = s end)
 createToggle(tabVisual, "🎯 Аим (Шериф)", false, function(s) CONFIG.Aimbot_Sheriff = s end)
 createToggle(tabVisual, "🌀 Fly + Noclip", false, function(s) CONFIG.Fly = s end)
+createToggle(tabVisual, "📡 X-Ray", false, function(s) CONFIG.Xray = s end)
+createToggle(tabVisual, "💡 Fullbright", false, function(s) CONFIG.Fullbright = s end)
 
 createToggle(tabMisc, "🛡️ Режим Бога", false, function(s) CONFIG.GodMode = s end)
-createToggle(tabMisc, "🏃 Speed Hack", false, function(s) 
-    CONFIG.SpeedHack = s
-    if not s then local hum = LP.Character and LP.Character:FindFirstChildOfClass("Humanoid"); if hum then hum.WalkSpeed = 16 end end
-end)
-createToggle(tabMisc, "📦 Большой Хитбокс", false, function(s) CONFIG.BigHitbox = s end)
+createToggle(tabMisc, "🏃 Speed Hack", false, function(s) CONFIG.SpeedHack = s end)
+createToggle(tabMisc, "🎵 Музыка", false, function(s) CONFIG.Music = s end)
 createToggle(tabMisc, "🔫 Gun Grabber", false, function(s) CONFIG.GunGrabber = s end)
+createToggle(tabMisc, "📦 Большой Хитбокс", false, function(s) CONFIG.BigHitbox = s end)
+createToggle(tabMisc, "🛡️ Анти-Флинг", true, function(s) CONFIG.AntiFling = s end)
+createToggle(tabMisc, "🔄 Авто-Реконнект", true, function(s) CONFIG.AutoReconnect = s end)
 
 local hopBtn = Instance.new("TextButton", tabMisc)
 hopBtn.Size = UDim2.new(1, 0, 0, 35)
@@ -532,4 +737,4 @@ addSideBtn("💰 Автофарм", tabFarm)
 addSideBtn("👁️ Визуал", tabVisual)
 addSideBtn("⚙️ Миск", tabMisc)
 
-print("ExsutClub V54 загружен! Без Shamrock.")
+print("ExsutClub V55 загружен! 3 Режима фарма + Все функции.")
