@@ -1,5 +1,5 @@
 --============================================================
--- ExsutClub V46 | MEGA HUB (Фикс: Под картой + Плавный ТП)
+-- ExsutClub V47 | MEGA HUB (Фикс: Под картой -3 + Задержки)
 --============================================================
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
@@ -250,7 +250,7 @@ RunService.RenderStepped:Connect(function()
     manualVel.Velocity = dir.Magnitude > 0 and dir.Unit * 50 or Vector3.new(0,0,0)
 end)
 
--- 12. АВТОФАРМ (3 РЕЖИМА)
+-- 12. АВТОФАРМ (3 РЕЖИМА С ЗАДЕРЖКАМИ)
 task.spawn(function()
     while true do
         if CONFIG.FarmMode ~= "None" then
@@ -294,9 +294,9 @@ task.spawn(function()
                 if currentTarget then
                     local targetPos = currentTarget.Position
                     
-                    -- Логика 2-го режима (Под картой -2 стада)
+                    -- Логика 2-го режима (Под картой -3 стада)
                     if CONFIG.FarmMode == "Under" then
-                        targetPos = Vector3.new(targetPos.X, targetPos.Y - 2, targetPos.Z)
+                        targetPos = Vector3.new(targetPos.X, targetPos.Y - 3, targetPos.Z)
                     end
 
                     local dist = (targetPos - hrp.Position).Magnitude
@@ -304,13 +304,13 @@ task.spawn(function()
                     -- Логика 3-го режима (Плавный Телепорт)
                     if CONFIG.FarmMode == "TP" then
                         if dist < 5 then
+                            if flyVel then flyVel:Destroy(); flyVel = nil end
+                            task.wait(0.15) -- Задержка для Touched
                             collected[currentTarget] = true
                             currentTarget = nextTarget
                             nextTarget = nil
-                            if flyVel then flyVel:Destroy(); flyVel = nil end
                             task.wait(0.1)
                         else
-                            -- Плавный ТП (0.2 сек)
                             local tween = TweenService:Create(hrp, TweenInfo.new(0.2, Enum.EasingStyle.Linear), {CFrame = CFrame.new(targetPos)})
                             tween:Play()
                             task.wait(0.25)
@@ -318,10 +318,11 @@ task.spawn(function()
                     else
                         -- Логика 1-го (Полёт) и 2-го (Под картой) режимов
                         if dist < 3 then
+                            if flyVel then flyVel:Destroy(); flyVel = nil end
+                            task.wait(0.15) -- Задержка для Touched
                             collected[currentTarget] = true
                             currentTarget = nextTarget
                             nextTarget = nil
-                            if flyVel then flyVel:Destroy(); flyVel = nil end
                             task.wait(0.05)
                         else
                             if not flyVel then
@@ -443,7 +444,7 @@ Instance.new("UICorner", topBar).CornerRadius = UDim.new(0, 10)
 local title = Instance.new("TextLabel")
 title.Size = UDim2.new(1, -80, 1, 0)
 title.BackgroundTransparency = 1
-title.Text = "❄ EXSUT CLUB | V46"
+title.Text = "❄ EXSUT CLUB | V47"
 title.TextColor3 = Color3.fromRGB(0, 170, 255)
 title.Font = Enum.Font.GothamBlack
 title.TextSize = 18
@@ -560,7 +561,6 @@ local function createFarmModeBtn(parent, text, mode)
             CONFIG.FarmMode = mode
             btn.BackgroundColor3 = Color3.fromRGB(0, 170, 255)
             btn.Text = "ВКЛ"
-            -- Отключаем другие кнопки
             for _, child in ipairs(parent:GetChildren()) do
                 if child:IsA("Frame") then
                     local b = child:FindFirstChildWhichIsA("TextButton")
@@ -575,7 +575,7 @@ local function createFarmModeBtn(parent, text, mode)
 end
 
 createFarmModeBtn(tabFarm, "💰 Фарм (Основной)", "Main")
-createFarmModeBtn(tabFarm, "🗺️ Фарм (Под картой)", "Under")
+createFarmModeBtn(tabFarm, "🗺️ Фарм (Под картой -3)", "Under")
 createFarmModeBtn(tabFarm, "⚡ Фарм (Плавный ТП)", "TP")
 
 createToggle(tabFarm, "🔄 Авто-Смерть (75 сек)", true, function(s) CONFIG.AutoReset = s end)
@@ -658,4 +658,4 @@ addSideBtn("💰 Автофарм", tabFarm)
 addSideBtn("👁️ Визуал", tabVisual)
 addSideBtn("⚙️ Миск", tabMisc)
 
-print("ExsutClub V46 загружен! Под картой (-2) + Плавный ТП.")
+print("ExsutClub V47 загружен! Под картой (-3) + Задержки.")
