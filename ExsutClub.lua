@@ -1,6 +1,6 @@
 --====================================================================
---  ExsutClub | Script (V81 STABLE)
---  Возвращена старая кнопка открытия. Пофикшены вылеты.
+--  ExsutClub | Script (V69 RESTORED)
+--  Та самая стабильная версия с красивым меню и кнопкой
 --====================================================================
 if _G.ExsutClubLoaded then return end
 _G.ExsutClubLoaded = true
@@ -15,7 +15,7 @@ local HttpService = game:GetService("HttpService")
 local LocalPlayer = Players.LocalPlayer
 
 local CONFIG = {
-    AutoFarm = false, FarmMode = "Classic", Speed = 50, AutoDeath = true,
+    AutoFarm = false, FarmMode = "Classic", Speed = 40, AutoDeath = true,
     AutoDeathBagLimit = 40, SafeDistanceFromMurder = 25, LevelFarmKillRange = 25,
     AutoPickup = false, Noclip = true, Fly = false, SpeedHack = false,
     InfiniteJump = false, AntiFling = true, AntiAFK = true, SilentAim = false,
@@ -28,7 +28,7 @@ local CONFIG = {
 local collected, highlights, coinHighlights, roleCache = {}, {}, {}, {}
 local originalSizes, currentTarget, antiMurdererCooldown = {}, nil, 0
 local lastCoinScan, coinCache, levelFarmActive, hudLabel = 0, {}, false, nil
-local manualVel, flyVel, tracerFolder = nil, nil, nil
+local manualVel, flyVel = nil, nil
 
 local function stopFarmMovement()
     if flyVel then flyVel:Destroy(); flyVel = nil end
@@ -113,23 +113,6 @@ local function getBagCoinCount()
     return tonumber(coinsLabel.Text) or 0
 end
 
-local function createTracer(startPos, endPos)
-    if not CONFIG.Tracers then return end
-    if not tracerFolder then
-        tracerFolder = Instance.new("Folder")
-        tracerFolder.Name = "ExsutTracers"
-        tracerFolder.Parent = workspace
-    end
-    local part = Instance.new("Part")
-    part.Anchored = true; part.CanCollide = false; part.Material = Enum.Material.Neon
-    part.Color = Color3.fromRGB(255, 50, 50); part.Transparency = 0.2
-    local distance = (startPos - endPos).Magnitude
-    part.Size = Vector3.new(0.1, 0.1, distance)
-    part.CFrame = CFrame.lookAt(startPos, endPos) * CFrame.new(0, 0, -distance / 2)
-    part.Parent = tracerFolder
-    task.delay(0.4, function() if part then part:Destroy() end end)
-end
-
 LocalPlayer.CharacterAdded:Connect(function(char)
     stopFarmMovement()
     if manualVel then manualVel:Destroy(); manualVel = nil end
@@ -160,36 +143,6 @@ task.spawn(function()
                 end
             end
             if hudLabel then hudLabel.Text = "💰 " .. getBagCoinCount() .. " / " .. CONFIG.AutoDeathBagLimit end
-        end
-    end
-end)
-
--- Auto Pickup
-task.spawn(function()
-    while task.wait(0.1) do
-        if CONFIG.AutoPickup then
-            local char = LocalPlayer.Character
-            local hrp = char and char:FindFirstChild("HumanoidRootPart")
-            if hrp and detectRole(LocalPlayer) == "Innocent" then 
-                for _, obj in ipairs(workspace:GetDescendants()) do
-                    if obj:IsA("Tool") and (obj.Name:lower():find("gun") or obj.Name:lower():find("revolver")) then
-                        if obj:FindFirstChild("Handle") and not obj:IsDescendantOf(char) then
-                            if (obj.Handle.Position - hrp.Position).Magnitude < 30 then pcall(function() obj.Parent = char end) end
-                        end
-                    end
-                end
-            end
-        end
-    end
-end)
-
--- Anti Fling
-RunService.Heartbeat:Connect(function()
-    if CONFIG.AntiFling then
-        local hrp = LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart")
-        if hrp and (hrp.Velocity.Magnitude > 150 or hrp.RotVelocity.Magnitude > 50) then
-            hrp.Velocity = Vector3.new(0, hrp.Velocity.Y, 0)
-            hrp.RotVelocity = Vector3.new(0, 0, 0)
         end
     end
 end)
@@ -243,47 +196,7 @@ task.spawn(function()
     end
 end)
 
--- Aim / Silent Aim
-local function getClosestTarget()
-    local myHrp = LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart")
-    if not myHrp then return nil end
-    local target, dist = nil, math.huge
-    for _, plr in ipairs(Players:GetPlayers()) do
-        if plr ~= LocalPlayer and plr.Character then
-            local role = detectRole(plr)
-            local isTarget = (role == "Sheriff" and CONFIG.AimbotSheriff) or (role == "Murderer" and CONFIG.AimbotMurderer)
-            if isTarget then
-                local hrp = plr.Character:FindFirstChild("HumanoidRootPart")
-                if hrp then
-                    local d = (hrp.Position - myHrp.Position).Magnitude
-                    if d < dist and d < 500 then dist = d; target = hrp end
-                end
-            end
-        end
-    end
-    return target
-end
-
-RunService.RenderStepped:Connect(function()
-    if not CONFIG.SilentAim and not CONFIG.AimbotMurderer and not CONFIG.AimbotSheriff then return end
-    local target = getClosestTarget()
-    if target and (CONFIG.SilentAim or UserInputService:IsMouseButtonPressed(Enum.UserInputType.MouseButton2)) then
-        workspace.CurrentCamera.CFrame = CFrame.new(workspace.CurrentCamera.CFrame.Position, target.Position)
-        if CONFIG.Tracers and UserInputService:IsMouseButtonPressed(Enum.UserInputType.MouseButton1) then
-            local myHrp = LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart")
-            if myHrp then createTracer(myHrp.Position, target.Position) end
-        end
-    end
-end)
-
--- Movement
-UserInputService.JumpRequest:Connect(function()
-    if CONFIG.InfiniteJump then
-        local hum = LocalPlayer.Character and LocalPlayer.Character:FindFirstChildOfClass("Humanoid")
-        if hum then hum:ChangeState(Enum.HumanoidStateType.Jumping) end
-    end
-end)
-
+-- Movement & Auto Farm
 RunService.Stepped:Connect(function()
     if LocalPlayer.Character then
         if CONFIG.Noclip or CONFIG.AutoFarm or CONFIG.Fly then
@@ -298,27 +211,6 @@ RunService.Stepped:Connect(function()
     end
 end)
 
-RunService.RenderStepped:Connect(function()
-    if CONFIG.Fly and not CONFIG.AutoFarm then
-        local hrp = LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart")
-        if hrp then
-            if not manualVel then
-                manualVel = Instance.new("BodyVelocity"); manualVel.MaxForce = Vector3.new(math.huge, math.huge, math.huge); manualVel.Parent = hrp
-            end
-            local camera = workspace.CurrentCamera
-            local dir = Vector3.new()
-            if UserInputService:IsKeyDown(Enum.KeyCode.W) then dir = dir + camera.CFrame.LookVector end
-            if UserInputService:IsKeyDown(Enum.KeyCode.S) then dir = dir - camera.CFrame.LookVector end
-            if UserInputService:IsKeyDown(Enum.KeyCode.A) then dir = dir - camera.CFrame.RightVector end
-            if UserInputService:IsKeyDown(Enum.KeyCode.D) then dir = dir + camera.CFrame.RightVector end
-            if UserInputService:IsKeyDown(Enum.KeyCode.Space) then dir = dir + Vector3.new(0,1,0) end
-            if UserInputService:IsKeyDown(Enum.KeyCode.LeftControl) then dir = dir - Vector3.new(0,1,0) end
-            manualVel.Velocity = dir.Magnitude > 0 and dir.Unit * CONFIG.Speed or Vector3.new(0,0,0)
-        end
-    end
-end)
-
--- Auto Farm
 task.spawn(function()
     while true do
         if CONFIG.AutoFarm then
@@ -372,7 +264,7 @@ task.spawn(function()
     end
 end)
 
--- Auto Death & AFK & AntiMurderer
+-- Auto Death & AFK
 task.spawn(function()
     while task.wait(1) do
         if CONFIG.AutoDeath and CONFIG.AutoFarm and not isInLobby() then
@@ -399,25 +291,8 @@ task.spawn(function()
     end
 end)
 
-RunService.Heartbeat:Connect(function()
-    if not CONFIG.AntiMurderer or CONFIG.AutoFarm then return end
-    local now = tick()
-    if now - antiMurdererCooldown < 0.4 or detectRole(LocalPlayer) ~= "Innocent" then return end
-    for _, plr in ipairs(Players:GetPlayers()) do
-        if plr ~= LocalPlayer and plr.Character and detectRole(plr) == "Murderer" then
-            local myHrp = LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart")
-            local murderHrp = plr.Character:FindFirstChild("HumanoidRootPart")
-            if myHrp and murderHrp and (myHrp.Position - murderHrp.Position).Magnitude < 15 then
-                antiMurdererCooldown = now
-                myHrp.CFrame = myHrp.CFrame + (myHrp.Position - murderHrp.Position).Unit * 8
-                currentTarget = nil; stopFarmMovement()
-            end
-        end
-    end
-end)
-
 --====================================================================
--- UI (СТАРАЯ КНОПКА)
+-- UI (V69 STYLE)
 --====================================================================
 local gui = Instance.new("ScreenGui")
 gui.Name = "ExsutClubUI"
@@ -425,10 +300,10 @@ gui.ResetOnSpawn = false
 gui.IgnoreGuiInset = true
 gui.Parent = LocalPlayer:WaitForChild("PlayerGui")
 
--- КНОПКА ОТКРЫТИЯ (висящая на экране)
+-- КНОПКА ОТКРЫТИЯ
 local openBtn = Instance.new("TextButton")
 openBtn.Size = UDim2.new(0, 50, 0, 50)
-openBtn.Position = UDim2.new(0.5, -25, 0.5, -25) -- По центру
+openBtn.Position = UDim2.new(0.5, -25, 0.5, -25)
 openBtn.BackgroundColor3 = Color3.fromRGB(20, 20, 30)
 openBtn.Text = "❄"
 openBtn.TextColor3 = Color3.fromRGB(255, 50, 50)
@@ -448,7 +323,7 @@ main.BackgroundTransparency = 0.1
 main.Active = true
 main.Draggable = true
 main.ClipsDescendants = true
-main.Visible = false -- Скрыто до клика
+main.Visible = false
 main.Parent = gui
 Instance.new("UICorner", main).CornerRadius = UDim.new(0, 15)
 local mainStroke = Instance.new("UIStroke", main)
@@ -752,4 +627,4 @@ closeBtn.MouseButton1Click:Connect(function()
 end)
 
 pages["Farm"].Visible = true
-print("✅ ExsutClub | Script (V81) загружен! Кнопка по центру экрана.")
+print("✅ ExsutClub | Script (V69) успешно загружен!")
