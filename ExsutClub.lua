@@ -1,6 +1,6 @@
 --====================================================================
---  ExsutClub | Script (V77 LOBBY CHECK FIX)
---  Автофарм теперь точно понимает, где он находится
+--  ExsutClub | Script (V71 + Smart 3D Movement)
+--  Плавный подъем по этажам без вылетов в космос
 --====================================================================
 if _G.ExsutClubLoaded then return end
 _G.ExsutClubLoaded = true
@@ -12,18 +12,14 @@ local TeleportService = game:GetService("TeleportService")
 local Lighting = game:GetService("Lighting")
 local HttpService = game:GetService("HttpService")
 local VirtualUser = game:GetService("VirtualUser")
-local TweenService = game:GetService("TweenService")
 local LP = Players.LocalPlayer
 
 local CONFIG = {
     AutoFarm = false,
     FarmMode = "Classic",
     Speed = 80,
-    MaxHeight = 100,
-    SafeHeight = 50,
     AutoDeath = true,
     AutoDeathBagLimit = 40,
-    LevelFarmKillRange = 25,
     ESP_Players = true,
     ESP_Coins = true,
     ESP_Guns = true,
@@ -41,7 +37,6 @@ local CONFIG = {
     KillAura = false,
     BigHitbox = false,
     GunGrabber = false,
-    RoleNotifier = true,
     FPSBoost = false,
     CoinHUD = true,
 }
@@ -55,54 +50,19 @@ local originalSizes = {}
 local antiMurdererCooldown = 0
 local lastCoinScan = 0
 local coinCache = {}
-local levelFarmActive = false
 local hudLabel = nil
 local manualVel = nil
 local flyVel = nil
 
--- ==== НАДЕЖНАЯ ПРОВЕРКА ЛОББИ ====
 local function isInLobby()
-    -- 1. Проверка на наличие карты
-    local map = workspace:FindFirstChild("Map") or workspace:FindFirstChild("Map_Folder")
-    if map then
-        return false -- Мы на карте
-    end
-    
-    -- 2. Проверка на наличие лобби
-    local lobby = workspace:FindFirstChild("Lobby") or workspace:FindFirstChild("Lobby_Folder")
-    if lobby then
-        return true
-    end
-    
-    -- 3. Проверка текста на экране (дополнительно)
     local gui = LP:FindFirstChild("PlayerGui")
-    if gui then
-        for _, v in ipairs(gui:GetDescendants()) do
-            if v:IsA("TextLabel") and (v.Text:find("Игра начинается") or v.Text:find("Waiting for your turn") or v.Text:find("WAITING FOR YOUR TURN")) then
-                return true
-            end
+    if not gui then return true end
+    for _, v in ipairs(gui:GetDescendants()) do
+        if v:IsA("TextLabel") and (v.Text:find("Игра начинается") or v.Text:find("Waiting for your turn") or v.Text:find("WAITING FOR YOUR TURN")) then
+            return true
         end
     end
-    
-    -- 4. Проверка на наличие монет
-    local coinCount = 0
-    for _, obj in ipairs(workspace:GetDescendants()) do
-        if (obj.Name == "Coin_Server" or obj.Name == "MainCoin") and obj:IsA("BasePart") then
-            coinCount = coinCount + 1
-            if coinCount > 3 then return false end
-        end
-    end
-    
-    return true -- По умолчанию считаем, что в лобби
-end
-
--- ==== ФИЗИКА ====
-local alignPos = nil
-local alignAttachment = nil
-
-local function stopFarmMovement()
-    if alignPos then alignPos:Destroy(); alignPos = nil end
-    if alignAttachment then alignAttachment:Destroy(); alignAttachment = nil end
+    return false
 end
 
 local function refreshCoinCache()
@@ -165,9 +125,7 @@ local function getBagCoinCount()
 end
 
 LP.CharacterAdded:Connect(function(char)
-    stopFarmMovement()
-    if manualVel then manualVel:Destroy(); manualVel = nil end
-    currentTarget = nil; collected = {}; roleCache = {}; antiMurdererCooldown = 0; levelFarmActive = false
+    currentTarget = nil; collected = {}; roleCache = {}; antiMurdererCooldown = 0
     char:WaitForChild("HumanoidRootPart", 5)
 end)
 
@@ -242,8 +200,6 @@ RunService.Heartbeat:Connect(function()
     if not CONFIG.AutoShoot or detectRole(LP) ~= "Sheriff" then return end
     local char = LP.Character
     if not char then return end
-    local myHrp = char:FindFirstChild("HumanoidRootPart")
-    if not myHrp then return end
     for _, plr in ipairs(Players:GetPlayers()) do
         if plr ~= LP and plr.Character and detectRole(plr) == "Murderer" then
             local murderHrp = plr.Character:FindFirstChild("HumanoidRootPart")
@@ -301,7 +257,9 @@ task.spawn(function()
                     if highlights[plr] then highlights[plr]:Destroy(); highlights[plr] = nil end
                 end
             end
-            cleanHighlights(highlights)
+            for obj, hl in pairs(highlights) do
+                if not obj or not obj.Parent then hl:Destroy(); highlights[obj] = nil end
+            end
             if CONFIG.ESP_Coins then
                 refreshCoinCache()
                 for _, coin in ipairs(coinCache) do
@@ -315,13 +273,15 @@ task.spawn(function()
                         coinHighlights[coin] = hl
                     end
                 end
-                cleanHighlights(coinHighlights)
+                for obj, hl in pairs(coinHighlights) do
+                    if not obj or not obj.Parent then hl:Destroy(); coinHighlights[obj] = nil end
+                end
             end
         end
     end
 end)
 
--- Движение и Fly
+-- Остальная логика
 RunService.Heartbeat:Connect(function()
     if CONFIG.KillAura then
         local char = LP.Character
@@ -406,7 +366,7 @@ RunService.Stepped:Connect(function()
     end
 end)
 
--- Fly
+-- Fly (Ручной)
 RunService.RenderStepped:Connect(function()
     if not CONFIG.Fly then 
         if manualVel then manualVel:Destroy(); manualVel = nil end
@@ -431,61 +391,130 @@ RunService.RenderStepped:Connect(function()
     manualVel.Velocity = dir.Magnitude > 0 and dir.Unit * CONFIG.Speed or Vector3.new(0,0,0)
 end)
 
--- АВТОФАРМ (С НАДЕЖНОЙ ПРОВЕРКОЙ)
+-- ==== АВТОФАРМ С ПЛАВНЫМ ПОДЪЕМОМ (БЕЗ ВЫЛЕТОВ) ====
 task.spawn(function()
     while true do
         if CONFIG.AutoFarm then
             if isInLobby() then
-                stopFarmMovement()
+                if flyVel then flyVel:Destroy(); flyVel = nil end
                 currentTarget = nil
-                levelFarmActive = false
-                task.wait(0.5)
-                continue
+                task.wait(0.5); continue
             end
 
-            -- Логика фарма (упрощенная версия, но рабочая)
             refreshCoinCache()
-            if #coinCache == 0 then
-                stopFarmMovement()
-                task.wait(0.3); continue
+            if #coinCache == 0 then 
+                if flyVel then flyVel:Destroy(); flyVel = nil end
+                task.wait(0.3); continue 
             end
 
             local hrp = LP.Character and LP.Character:FindFirstChild("HumanoidRootPart")
-            if not hrp then stopFarmMovement(); currentTarget = nil; task.wait(0.2); continue end
+            if not hrp then 
+                if flyVel then flyVel:Destroy(); flyVel = nil end
+                currentTarget = nil
+                task.wait(0.2); continue 
+            end
+
+            if flyVel and flyVel.Parent ~= hrp then
+                flyVel:Destroy(); flyVel = nil
+            end
+
             local hum = LP.Character:FindFirstChildOfClass("Humanoid")
-            if not hum or hum.Health <= 0 then stopFarmMovement(); currentTarget = nil; task.wait(0.3); continue end
+            if not hum or hum.Health <= 0 then
+                if flyVel then flyVel:Destroy(); flyVel = nil end
+                currentTarget = nil
+                task.wait(0.3); continue
+            end
+
+            local murderers = {}
+            for _, plr in ipairs(Players:GetPlayers()) do
+                if plr ~= LP and plr.Character then
+                    local role = roleCache[plr] or detectRole(plr)
+                    if role == "Murderer" then
+                        local mhrp = plr.Character:FindFirstChild("HumanoidRootPart")
+                        if mhrp then table.insert(murderers, mhrp.Position) end
+                    end
+                end
+            end
+
+            if currentTarget and (not currentTarget.Parent or collected[currentTarget]) then
+                currentTarget = nil
+                if flyVel then flyVel:Destroy(); flyVel = nil end
+            end
 
             local best, bestDist = nil, math.huge
             for _, c in ipairs(coinCache) do
                 if c.Parent and not collected[c] then
                     local d = (c.Position - hrp.Position).Magnitude
-                    if d < bestDist then bestDist = d; best = c end
+                    local tooCloseToMurderer = false
+                    for _, mpos in ipairs(murderers) do
+                        if (c.Position - mpos).Magnitude < 18 then
+                            tooCloseToMurderer = true
+                            break
+                        end
+                    end
+                    if not tooCloseToMurderer and d < bestDist then
+                        bestDist = d
+                        best = c
+                    end
+                end
+            end
+
+            if not best then
+                for _, c in ipairs(coinCache) do
+                    if c.Parent and not collected[c] then
+                        local d = (c.Position - hrp.Position).Magnitude
+                        if d < bestDist then bestDist = d; best = c end
+                    end
                 end
             end
             currentTarget = best
 
             if currentTarget then
                 local dist = (currentTarget.Position - hrp.Position).Magnitude
-                if dist < 4 then
-                    stopFarmMovement()
-                    task.wait(0.1); collected[currentTarget] = true; currentTarget = nil; task.wait(0.03)
+                if dist < 3 then
+                    if flyVel then flyVel:Destroy(); flyVel = nil end
+                    task.wait(0.1)
+                    collected[currentTarget] = true
+                    currentTarget = nil
+                    task.wait(0.03)
                 else
-                    local dir = Vector3.new(currentTarget.Position.X - hrp.Position.X, 0, currentTarget.Position.Z - hrp.Position.Z).Unit
                     if not flyVel then
                         flyVel = Instance.new("BodyVelocity")
-                        flyVel.MaxForce = Vector3.new(10000, 0, 10000)
+                        flyVel.MaxForce = Vector3.new(10000, 0, 10000) -- Строго горизонтальный полет
                         flyVel.Parent = hrp
                     end
-                    flyVel.Velocity = dir * CONFIG.Speed
+
+                    -- ПЛАВНЫЙ ПОДЪЕМ: Если монета на 2-3 этаже, мы плавно поднимаемся
+                    local myPos = hrp.Position
+                    local targetPos = currentTarget.Position
+                    local diffY = targetPos.Y - myPos.Y
+                    
+                    -- Если перепад высоты небольшой, плавно двигаемся по Y
+                    local targetVelY = 0
+                    if math.abs(diffY) > 1 then
+                        if math.abs(diffY) > 20 then
+                            targetVelY = (diffY > 0 and 1 or -1) * math.min(CONFIG.Speed / 2, math.abs(diffY) * 2)
+                        else
+                            targetVelY = diffY * 5
+                        end
+                    end
+                    
+                    local dirXZ = Vector3.new(targetPos.X - myPos.X, 0, targetPos.Z - myPos.Z).Unit
+                    if dirXZ.Magnitude == 0 then dirXZ = Vector3.new(0,0,0) end
+
+                    flyVel.MaxForce = Vector3.new(10000, 10000, 10000) -- Включаем силу по Y, чтобы подниматься
+                    flyVel.Velocity = (dirXZ * CONFIG.Speed) + Vector3.new(0, targetVelY, 0)
+                    
                     task.wait(0.04)
                 end
             else
-                stopFarmMovement()
+                if flyVel then flyVel.Velocity = Vector3.new(0,0,0) end
                 task.wait(0.15)
             end
         else
-            stopFarmMovement()
-            currentTarget = nil; levelFarmActive = false; task.wait(0.5)
+            if flyVel then flyVel:Destroy(); flyVel = nil end
+            currentTarget = nil
+            task.wait(0.5)
         end
     end
 end)
@@ -495,7 +524,6 @@ task.spawn(function()
     while true do
         task.wait(1)
         if CONFIG.AutoDeath and CONFIG.AutoFarm and not isInLobby() then
-            if CONFIG.FarmMode == "CoinsOnly" then task.wait(1); continue end
             local char = LP.Character
             if char and getBagCoinCount() >= CONFIG.AutoDeathBagLimit then
                 local hum = char:FindFirstChildOfClass("Humanoid")
@@ -505,36 +533,23 @@ task.spawn(function()
     end
 end)
 
--- ==== УЛЬТИМАТИВНЫЙ ANTI-AFK ====
-LP.Idled:Connect(function()
-    if CONFIG.AntiAFK then
-        pcall(function()
-            VirtualUser:CaptureController()
-            VirtualUser:ClickButton2(Vector2.new())
-        end)
-    end
-end)
-
+-- Anti-AFK
 task.spawn(function()
     while true do
-        task.wait(10)
+        task.wait(15)
         if CONFIG.AntiAFK then
             local char = LP.Character
             if char then
                 local hum = char:FindFirstChildOfClass("Humanoid")
-                if hum then hum.Jump = true end
-                pcall(function()
-                    VirtualUser:CaptureController()
-                    VirtualUser:ClickButton2(Vector2.new())
-                end)
+                if hum then hum:Move(Vector3.new(math.random(-1,1), 0, math.random(-1,1)), Vector3.new(0,0,0)); hum.Jump = true end
                 local camera = workspace.CurrentCamera
-                if camera then camera.CFrame = camera.CFrame * CFrame.Angles(0, math.rad(5), 0) end
+                if camera then camera.CFrame = camera.CFrame * CFrame.Angles(0, math.rad(1), 0) end
             end
         end
     end
 end)
 
--- Анти-Мардер
+-- Anti-Murderer
 RunService.Heartbeat:Connect(function()
     if not CONFIG.AntiMurderer or CONFIG.AutoFarm then return end
     local now = tick()
@@ -546,14 +561,14 @@ RunService.Heartbeat:Connect(function()
             if myHrp and murderHrp and (myHrp.Position - murderHrp.Position).Magnitude < 15 then
                 antiMurdererCooldown = now
                 myHrp.CFrame = myHrp.CFrame + (myHrp.Position - murderHrp.Position).Unit * 8
-                currentTarget = nil; stopFarmMovement()
+                currentTarget = nil; if flyVel then flyVel:Destroy(); flyVel = nil end
             end
         end
     end
 end)
 
 --============================================================
--- UI (Кнопка ❄ в левом нижнем углу)
+-- UI
 --============================================================
 local gui = Instance.new("ScreenGui")
 gui.Name = "ExsutClubUI"
@@ -562,46 +577,52 @@ gui.IgnoreGuiInset = true
 gui.Parent = LP:WaitForChild("PlayerGui")
 
 local openBtn = Instance.new("TextButton")
-openBtn.Size = UDim2.new(0, 45, 0, 45)
-openBtn.Position = UDim2.new(0, 10, 1, -60)
+openBtn.Size = UDim2.new(0, 50, 0, 50)
+openBtn.Position = UDim2.new(0.5, -25, 0.5, -25)
 openBtn.BackgroundColor3 = Color3.fromRGB(20, 20, 30)
-openBtn.BackgroundTransparency = 0.2
 openBtn.Text = "❄"
 openBtn.TextColor3 = Color3.fromRGB(255, 50, 50)
 openBtn.Font = Enum.Font.GothamBlack
-openBtn.TextSize = 22
+openBtn.TextSize = 24
 openBtn.Visible = true
 openBtn.Parent = gui
 Instance.new("UICorner", openBtn).CornerRadius = UDim.new(1, 0)
 Instance.new("UIStroke", openBtn).Color = Color3.fromRGB(255, 50, 50)
-Instance.new("UIStroke", openBtn).Thickness = 2
 
 local main = Instance.new("Frame")
-main.Size = UDim2.new(0, 500, 0, 400)
-main.Position = UDim2.new(0.5, -250, 0.5, -200)
-main.BackgroundColor3 = Color3.fromRGB(15, 15, 25)
+main.Size = UDim2.new(0, 600, 0, 450)
+main.Position = UDim2.new(0.5, -300, 0.5, -225)
+main.BackgroundColor3 = Color3.fromRGB(18, 15, 22)
 main.BackgroundTransparency = 0.1
 main.Active = true
 main.Draggable = true
 main.ClipsDescendants = true
 main.Visible = false
 main.Parent = gui
-Instance.new("UICorner", main).CornerRadius = UDim.new(0, 12)
-Instance.new("UIStroke", main).Color = Color3.fromRGB(255, 50, 50)
+Instance.new("UICorner", main).CornerRadius = UDim.new(0, 15)
+
+local bgImage = Instance.new("ImageLabel")
+bgImage.Size = UDim2.new(1, 0, 1, 0)
+bgImage.BackgroundTransparency = 1
+bgImage.Image = "rbxassetid://137540618822053"
+bgImage.ImageTransparency = 0.8
+bgImage.ScaleType = Enum.ScaleType.Crop
+bgImage.Parent = main
+Instance.new("UICorner", bgImage).CornerRadius = UDim.new(0, 15)
 
 local topBar = Instance.new("Frame")
 topBar.Size = UDim2.new(1, 0, 0, 40)
-topBar.BackgroundColor3 = Color3.fromRGB(25, 15, 20)
-topBar.BackgroundTransparency = 0.2
+topBar.BackgroundColor3 = Color3.fromRGB(25, 20, 30)
+topBar.BackgroundTransparency = 0.3
 topBar.Parent = main
-Instance.new("UICorner", topBar).CornerRadius = UDim.new(0, 12)
+Instance.new("UICorner", topBar).CornerRadius = UDim.new(0, 15)
 
 local title = Instance.new("TextLabel")
 title.Size = UDim2.new(1, -100, 1, 0)
 title.BackgroundTransparency = 1
-title.Text = "ExsutClub | MM2"
-title.TextColor3 = Color3.fromRGB(255, 50, 50)
-title.Font = Enum.Font.GothamBlack
+title.Text = "Exsut Club | V71 (3D Fix)"
+title.TextColor3 = Color3.fromRGB(255, 255, 255)
+title.Font = Enum.Font.GothamBold
 title.TextSize = 16
 title.TextXAlignment = Enum.TextXAlignment.Left
 title.Position = UDim2.new(0, 15, 0, 0)
@@ -622,9 +643,9 @@ closeBtn.MouseButton1Click:Connect(function() main.Visible = false; openBtn.Visi
 openBtn.MouseButton1Click:Connect(function() main.Visible = true; openBtn.Visible = false end)
 
 local sidebar = Instance.new("Frame")
-sidebar.Size = UDim2.new(0, 120, 1, -40)
+sidebar.Size = UDim2.new(0, 130, 1, -40)
 sidebar.Position = UDim2.new(0, 0, 0, 40)
-sidebar.BackgroundColor3 = Color3.fromRGB(20, 15, 25)
+sidebar.BackgroundColor3 = Color3.fromRGB(22, 18, 26)
 sidebar.BackgroundTransparency = 0.3
 sidebar.Parent = main
 Instance.new("UICorner", sidebar).CornerRadius = UDim.new(0, 10)
@@ -636,21 +657,21 @@ sidebarLayout.Parent = sidebar
 Instance.new("UIPadding", sidebar).PaddingTop = UDim.new(0, 10)
 
 local content = Instance.new("Frame")
-content.Size = UDim2.new(1, -130, 1, -50)
-content.Position = UDim2.new(0, 120, 0, 40)
+content.Size = UDim2.new(1, -140, 1, -50)
+content.Position = UDim2.new(0, 130, 0, 40)
 content.BackgroundTransparency = 1
 content.Parent = main
 Instance.new("UIPadding", content).PaddingLeft = UDim.new(0, 10)
 Instance.new("UIPadding", content).PaddingTop = UDim.new(0, 5)
 
 local pages = {}
-local currentPage = "Farm"
+local currentPage = "ESP"
 
 local function createTab(name, icon, pageName)
     local btn = Instance.new("TextButton")
     btn.Size = UDim2.new(1, -10, 0, 35)
     btn.Position = UDim2.new(0, 5, 0, 0)
-    btn.BackgroundColor3 = (pageName == currentPage) and Color3.fromRGB(80, 20, 30) or Color3.fromRGB(30, 20, 25)
+    btn.BackgroundColor3 = (pageName == currentPage) and Color3.fromRGB(50, 30, 40) or Color3.fromRGB(30, 25, 35)
     btn.Text = icon .. " " .. name
     btn.TextColor3 = Color3.fromRGB(200, 200, 200)
     btn.Font = Enum.Font.GothamBold
@@ -665,9 +686,9 @@ local function createTab(name, icon, pageName)
         for _, v in ipairs(sidebar:GetChildren()) do
             if v:IsA("TextButton") then
                 if v.Text:find(pageName) then
-                    v.BackgroundColor3 = Color3.fromRGB(80, 20, 30)
+                    v.BackgroundColor3 = Color3.fromRGB(50, 30, 40)
                 else
-                    v.BackgroundColor3 = Color3.fromRGB(30, 20, 25)
+                    v.BackgroundColor3 = Color3.fromRGB(30, 25, 35)
                 end
             end
         end
@@ -707,7 +728,7 @@ createTab("Teleports", "🌐", "Teleport")
 local function createToggle(parent, text, defaultState, callback)
     local frame = Instance.new("Frame", parent)
     frame.Size = UDim2.new(1, -10, 0, 35)
-    frame.BackgroundColor3 = Color3.fromRGB(25, 20, 30)
+    frame.BackgroundColor3 = Color3.fromRGB(30, 25, 35)
     frame.BackgroundTransparency = 0.3
     Instance.new("UICorner", frame).CornerRadius = UDim.new(0, 6)
     local lbl = Instance.new("TextLabel", frame)
@@ -743,7 +764,7 @@ end
 local function createButton(parent, text, callback)
     local btn = Instance.new("TextButton", parent)
     btn.Size = UDim2.new(1, -10, 0, 35)
-    btn.BackgroundColor3 = Color3.fromRGB(40, 20, 30)
+    btn.BackgroundColor3 = Color3.fromRGB(40, 30, 45)
     btn.Text = text
     btn.TextColor3 = Color3.fromRGB(255, 255, 255)
     btn.Font = Enum.Font.GothamBold
@@ -755,7 +776,7 @@ end
 local function createModeSelector(parent)
     local frame = Instance.new("Frame", parent)
     frame.Size = UDim2.new(1, -10, 0, 65)
-    frame.BackgroundColor3 = Color3.fromRGB(25, 20, 30)
+    frame.BackgroundColor3 = Color3.fromRGB(30, 25, 35)
     frame.BackgroundTransparency = 0.3
     Instance.new("UICorner", frame).CornerRadius = UDim.new(0, 6)
     
@@ -772,7 +793,7 @@ local function createModeSelector(parent)
     local btn = Instance.new("TextButton", frame)
     btn.Size = UDim2.new(1, -20, 0, 25)
     btn.Position = UDim2.new(0, 10, 0, 30)
-    btn.BackgroundColor3 = Color3.fromRGB(50, 20, 30)
+    btn.BackgroundColor3 = Color3.fromRGB(50, 40, 55)
     btn.Text = "Сменить режим"
     btn.TextColor3 = Color3.fromRGB(255, 255, 255)
     btn.Font = Enum.Font.GothamBold
@@ -793,7 +814,7 @@ end
 local function createSlider(parent, text, min, max, default, callback)
     local frame = Instance.new("Frame", parent)
     frame.Size = UDim2.new(1, -10, 0, 50)
-    frame.BackgroundColor3 = Color3.fromRGB(25, 20, 30)
+    frame.BackgroundColor3 = Color3.fromRGB(30, 25, 35)
     frame.BackgroundTransparency = 0.3
     Instance.new("UICorner", frame).CornerRadius = UDim.new(0, 6)
 
@@ -870,7 +891,6 @@ createToggle(pageMisc, "FPS Boost", CONFIG.FPSBoost, function(s) CONFIG.FPSBoost
 createToggle(pageMisc, "Coin HUD", CONFIG.CoinHUD, function(s) CONFIG.CoinHUD = s end)
 createToggle(pageMisc, "Anti-AFK", CONFIG.AntiAFK, function(s) CONFIG.AntiAFK = s end)
 createToggle(pageMisc, "GodMode", CONFIG.GodMode, function(s) CONFIG.GodMode = s end)
-createToggle(pageMisc, "Role Notifier", CONFIG.RoleNotifier, function(s) CONFIG.RoleNotifier = s end)
 
 createToggle(pageFarm, "Auto Farm", CONFIG.AutoFarm, function(s) CONFIG.AutoFarm = s end)
 createModeSelector(pageFarm)
@@ -892,4 +912,4 @@ createButton(pageTeleport, "🔄 Rejoin (текущий)", function()
 end)
 
 pages["Farm"].Visible = true
-print("✅ ExsutClub V77 загружен! Пофикшена проверка лобби.")
+print("✅ ExsutClub V71 + 3D Fix загружен! Теперь плавно поднимается по этажам.")
