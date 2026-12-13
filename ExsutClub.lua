@@ -1,7 +1,8 @@
 --============================================================
--- ExsutClub V71 | FIXED PHYSICS + 40 COINS
+-- ExsutClub V72 | FIXED PHYSICS + 40 COINS + ANTI-AFK 278 FIX
 -- Пофикшен баг с откидыванием (AlignPosition)
--- Лимит мешка возвращен на 40
+-- Лимит мешка: 40 монет
+-- Улучшен Anti-AFK (камера + прыжок) чтобы не выкидывало с ошибкой 278
 --============================================================
 if _G.ExsutClubLoaded then return end
 _G.ExsutClubLoaded = true
@@ -35,7 +36,7 @@ local CONFIG = {
     BigHitbox = false,
     GunGrabber = false,
     AutoDeath = true,
-    AutoDeathBagLimit = 40, -- ВОЗВРАЩЕНО НА 40!
+    AutoDeathBagLimit = 40, -- ЛИМИТ 40
     LevelFarmKillRange = 25,
     FPSBoost = false,
     CoinHUD = true,
@@ -56,7 +57,7 @@ local hudLabel = nil
 local fpsBoostActive = false
 local manualVel = nil
 
--- ==== ФИЗИКА: AlignPosition (стабильный полет без откидываний) ====
+-- ==== ФИЗИКА: AlignPosition ====
 local alignPos = nil
 local alignAttachment = nil
 
@@ -465,7 +466,7 @@ RunService.RenderStepped:Connect(function()
 end)
 
 -- ============================================================
--- АВТОФАРМ С 4 РЕЖИМАМИ (ИСПРАВЛЕНА ФИЗИКА)
+-- АВТОФАРМ С 4 РЕЖИМАМИ
 -- ============================================================
 task.spawn(function()
     while true do
@@ -596,7 +597,6 @@ task.spawn(function()
                     stopFarmMovement()
                     task.wait(0.1); collected[currentTarget] = true; currentTarget = nil; task.wait(0.03)
                 else
-                    -- Плавное движение (AlignPosition)
                     updateFarmMovement(currentTarget.Position)
                     task.wait(0.04)
                 end
@@ -611,7 +611,7 @@ task.spawn(function()
     end
 end)
 
--- Автосмерть (теперь 40 монет)
+-- Автосмерть (40 монет)
 task.spawn(function()
     while true do
         task.wait(1)
@@ -626,13 +626,31 @@ task.spawn(function()
     end
 end)
 
--- AntiAFK и AntiMurderer (Anti-Murderer не дергает, если AutoFarm включен)
+-- ==== УЛУЧШЕННЫЙ Anti-AFK (Защита от Error 278) ====
 task.spawn(function()
     while true do
-        task.wait(30)
+        task.wait(15) -- Каждые 15 секунд
         if CONFIG.AntiAFK then
-            local hum = LP.Character and LP.Character:FindFirstChildOfClass("Humanoid")
-            if hum then hum:Move(Vector3.new(math.random(-1,1), 0, math.random(-1,1)), Vector3.new(0,0,0)) end
+            local char = LP.Character
+            if char then
+                local hum = char:FindFirstChildOfClass("Humanoid")
+                
+                -- 1. Двигаем персонажа
+                if hum then 
+                    hum:Move(Vector3.new(math.random(-1,1), 0, math.random(-1,1)), Vector3.new(0,0,0)) 
+                end
+                
+                -- 2. Виртуальный прыжок (шлет пакет ввода на сервер)
+                if hum then
+                    hum.Jump = true
+                end
+                
+                -- 3. Двигаем камеру (самый надежный обман системы Roblox)
+                local camera = workspace.CurrentCamera
+                if camera then
+                    camera.CFrame = camera.CFrame * CFrame.Angles(0, math.rad(1), 0)
+                end
+            end
         end
     end
 end)
@@ -706,7 +724,7 @@ Instance.new("UICorner", topBar).CornerRadius = UDim.new(0, 15)
 local title = Instance.new("TextLabel")
 title.Size = UDim2.new(1, -100, 1, 0)
 title.BackgroundTransparency = 1
-title.Text = "Exsut Club | V71"
+title.Text = "Exsut Club | V72"
 title.TextColor3 = Color3.fromRGB(255, 255, 255)
 title.Font = Enum.Font.GothamBold
 title.TextSize = 16
@@ -938,4 +956,4 @@ createButton(pageTeleport, "🔄 Rejoin (текущий)", function()
 end)
 
 pages["ESP"].Visible = true
-print("✅ ExsutClub V71 загружен! Физика пофикшена, лимит 40 монет.")
+print("✅ ExsutClub V72 загружен! Улучшен Anti-AFK, лимит 40 монет.")
