@@ -1,6 +1,7 @@
 --============================================================
--- ExsutClub V64 | NO SCROLLINGFRAME, JUST FRAME
--- FIXED: AutoFarm ближайшая монета + ОПТИМИЗАЦИЯ (меньше лагов)
+-- ExsutClub V65 | FULL FIXED
+-- AutoFarm ближайшая монета | дистанция от мардера | оптимизация
+-- AutoDeath | кнопка открытия | защита от полёта в лобби
 --============================================================
 if _G.ExsutClubLoaded then return end
 _G.ExsutClubLoaded = true
@@ -36,10 +37,11 @@ local highlights = {}
 local coinHighlights = {}
 local roleCache = {}
 local flyVel = nil
+local manualVel = nil
 local currentTarget = nil
 local originalSizes = {}
 
--- Кэш монет для автофарма (чтобы не сканировать workspace каждый кадр)
+-- Кэш монет (чтобы не сканировать workspace каждый кадр)
 local coinCache = {}
 local lastCoinScan = 0
 
@@ -65,10 +67,9 @@ local function getCoins()
     return list
 end
 
--- Обновление кэша монет (не чаще 2 раз в секунду)
 local function refreshCoinCache()
     local now = tick()
-    if now - lastCoinScan < 0.5 then return end
+    if now - lastCoinScan < 0.4 then return end
     lastCoinScan = now
     coinCache = {}
     for _, obj in ipairs(workspace:GetDescendants()) do
@@ -102,59 +103,77 @@ local function detectRole(plr)
     return "Innocent"
 end
 
-RunService.Heartbeat:Connect(function()
-    for _, plr in ipairs(Players:GetPlayers()) do
-        if plr ~= LP and plr.Character then
-            local role = detectRole(plr)
-            if roleCache[plr] ~= role then roleCache[plr] = role end
-            if CONFIG.ESP_Roles then
-                local show = (role == "Murderer" or role == "Sheriff")
-                if show then
-                    if not highlights[plr] then
-                        local hl = Instance.new("Highlight")
-                        hl.Adornee = plr.Character
-                        hl.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
-                        hl.Parent = plr.Character
-                        highlights[plr] = hl
+-- ==== Сброс при респавне (защита от полёта в лобби) ====
+LP.CharacterAdded:Connect(function(char)
+    if flyVel then flyVel:Destroy(); flyVel = nil end
+    if manualVel then manualVel:Destroy(); manualVel = nil end
+    currentTarget = nil
+    collected = {}
+    char:WaitForChild("HumanoidRootPart", 5)
+end)
+
+-- ==== ESP РОЛЕЙ (реже, чтобы не лагало) ====
+task.spawn(function()
+    while true do
+        task.wait(0.5)
+        if CONFIG.ESP_Roles then
+            for _, plr in ipairs(Players:GetPlayers()) do
+                if plr ~= LP and plr.Character then
+                    local role = detectRole(plr)
+                    roleCache[plr] = role
+                    local show = (role == "Murderer" or role == "Sheriff")
+                    if show then
+                        if not highlights[plr] then
+                            local hl = Instance.new("Highlight")
+                            hl.Adornee = plr.Character
+                            hl.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
+                            hl.Parent = plr.Character
+                            highlights[plr] = hl
+                        end
+                        local hl = highlights[plr]
+                        if role == "Murderer" then hl.FillColor = Color3.fromRGB(255, 0, 0)
+                        elseif role == "Sheriff" then hl.FillColor = Color3.fromRGB(0, 170, 255) end
+                    else
+                        if highlights[plr] then highlights[plr]:Destroy(); highlights[plr] = nil end
                     end
-                    local hl = highlights[plr]
-                    if role == "Murderer" then hl.FillColor = Color3.fromRGB(255, 0, 0)
-                    elseif role == "Sheriff" then hl.FillColor = Color3.fromRGB(0, 170, 255) end
-                else
-                    if highlights[plr] then highlights[plr]:Destroy(); highlights[plr] = nil end
                 end
-            else
-                if highlights[plr] then highlights[plr]:Destroy(); highlights[plr] = nil end
+            end
+        else
+            for plr, hl in pairs(highlights) do hl:Destroy(); highlights[plr] = nil end
+        end
+    end
+end)
+
+-- ==== ESP МОНЕТ (реже) ====
+task.spawn(function()
+    while true do
+        task.wait(0.6)
+        if CONFIG.ESP_Coins then
+            local coins = getCoins()
+            for _, coin in ipairs(coins) do
+                if not coinHighlights[coin] then
+                    local hl = Instance.new("Highlight")
+                    hl.Adornee = coin
+                    hl.FillColor = Color3.fromRGB(255, 215, 0)
+                    hl.OutlineColor = Color3.fromRGB(255, 255, 255)
+                    hl.FillTransparency = 0.3
+                    hl.Parent = coin
+                    coinHighlights[coin] = hl
+                end
             end
         end
     end
 end)
 
+-- ==== Aimbot ====
 RunService.Heartbeat:Connect(function()
-    if CONFIG.ESP_Coins then
-        local coins = getCoins()
-        for _, coin in ipairs(coins) do
-            if not coinHighlights[coin] then
-                local hl = Instance.new("Highlight")
-                hl.Adornee = coin
-                hl.FillColor = Color3.fromRGB(255, 215, 0)
-                hl.OutlineColor = Color3.fromRGB(255, 255, 255)
-                hl.FillTransparency = 0.3
-                hl.Parent = coin
-                coinHighlights[coin] = hl
-            end
-        end
-    end
-end)
-
-RunService.RenderStepped:Connect(function()
     local myHrp = LP.Character and LP.Character:FindFirstChild("HumanoidRootPart")
     if not myHrp then return end
     local target = nil
     local shortestDist = 500
     for _, plr in ipairs(Players:GetPlayers()) do
         if plr ~= LP and plr.Character then
-            local role = detectRole(plr)
+            local role = roleCache[plr] or detectRole(plr)
             local isTarget = (role == "Sheriff" and CONFIG.AimbotSheriff) or (role == "Murderer" and CONFIG.AimbotMurderer)
             if isTarget then
                 local hrp = plr.Character:FindFirstChild("HumanoidRootPart")
@@ -168,6 +187,7 @@ RunService.RenderStepped:Connect(function()
     if target then workspace.CurrentCamera.CFrame = CFrame.new(workspace.CurrentCamera.CFrame.Position, target.Position) end
 end)
 
+-- ==== Kill Aura ====
 RunService.Heartbeat:Connect(function()
     if not CONFIG.KillAura then return end
     local char = LP.Character
@@ -182,10 +202,7 @@ RunService.Heartbeat:Connect(function()
             if thrp and (thrp.Position - myHrp.Position).Magnitude < 20 then
                 local knife = nil
                 for _, tool in ipairs(char:GetChildren()) do
-                    if tool:IsA("Tool") and tool.Name:lower():find("knife") then
-                        knife = tool
-                        break
-                    end
+                    if tool:IsA("Tool") and tool.Name:lower():find("knife") then knife = tool; break end
                 end
                 if knife then pcall(function() knife:Activate() end) end
             end
@@ -193,12 +210,14 @@ RunService.Heartbeat:Connect(function()
     end
 end)
 
+-- ==== GodMode ====
 RunService.Heartbeat:Connect(function()
     if not CONFIG.GodMode then return end
     local hum = LP.Character and LP.Character:FindFirstChildOfClass("Humanoid")
     if hum then hum.Health = hum.MaxHealth end
 end)
 
+-- ==== BigHitbox ====
 RunService.Heartbeat:Connect(function()
     if CONFIG.BigHitbox then
         local char = LP.Character
@@ -214,6 +233,7 @@ RunService.Heartbeat:Connect(function()
     end
 end)
 
+-- ==== GunGrabber ====
 task.spawn(function()
     while true do
         task.wait(0.3)
@@ -233,6 +253,7 @@ task.spawn(function()
     end
 end)
 
+-- ==== InfiniteJump ====
 UIS.JumpRequest:Connect(function()
     if CONFIG.InfiniteJump then
         local char = LP.Character
@@ -243,6 +264,7 @@ UIS.JumpRequest:Connect(function()
     end
 end)
 
+-- ==== Noclip + SpeedHack ====
 RunService.Stepped:Connect(function()
     if not LP.Character then return end
     if CONFIG.Noclip or CONFIG.AutoFarm or CONFIG.Fly then
@@ -256,7 +278,7 @@ RunService.Stepped:Connect(function()
     end
 end)
 
-local manualVel
+-- ==== Fly ====
 RunService.RenderStepped:Connect(function()
     if not CONFIG.Fly then 
         if manualVel then manualVel:Destroy(); manualVel = nil end
@@ -281,33 +303,90 @@ RunService.RenderStepped:Connect(function()
 end)
 
 -- ============================================================
--- АВТОФАРМ (ОПТИМИЗИРОВАНО: ближайшая монета + кэш)
+-- АВТОФАРМ (ближайшая монета, не рядом с мардером, защита лобби)
 -- ============================================================
 task.spawn(function()
     while true do
         if CONFIG.AutoFarm then
-            if isInLobby() then task.wait(1); continue end
+            -- Жёсткая проверка лобби
+            if isInLobby() then
+                if flyVel then flyVel:Destroy(); flyVel = nil end
+                currentTarget = nil
+                task.wait(0.5); continue
+            end
 
             refreshCoinCache()
             if #coinCache == 0 then task.wait(0.3); continue end
 
             local hrp = LP.Character and LP.Character:FindFirstChild("HumanoidRootPart")
-            if not hrp then task.wait(0.2); continue end
+            if not hrp then
+                if flyVel then flyVel:Destroy(); flyVel = nil end
+                currentTarget = nil
+                task.wait(0.2); continue
+            end
 
-            -- Если цель пропала или собрана — сбрасываем
+            -- Если flyVel привязан к старому HRP — уничтожаем
+            if flyVel and flyVel.Parent ~= hrp then
+                flyVel:Destroy(); flyVel = nil
+            end
+
+            -- Проверка: персонаж жив?
+            local hum = LP.Character:FindFirstChildOfClass("Humanoid")
+            if not hum or hum.Health <= 0 then
+                if flyVel then flyVel:Destroy(); flyVel = nil end
+                currentTarget = nil
+                task.wait(0.3); continue
+            end
+
+            -- Собираем позиции мардеров
+            local murderers = {}
+            for _, plr in ipairs(Players:GetPlayers()) do
+                if plr ~= LP and plr.Character then
+                    local role = roleCache[plr] or detectRole(plr)
+                    if role == "Murderer" then
+                        local mhrp = plr.Character:FindFirstChild("HumanoidRootPart")
+                        if mhrp then table.insert(murderers, mhrp.Position) end
+                    end
+                end
+            end
+
+            -- Близость бота к мардеру
+            local myDistToMurderer = math.huge
+            for _, mpos in ipairs(murderers) do
+                local d = (mpos - hrp.Position).Magnitude
+                if d < myDistToMurderer then myDistToMurderer = d end
+            end
+
             if currentTarget and (not currentTarget.Parent or collected[currentTarget]) then
                 currentTarget = nil
                 if flyVel then flyVel:Destroy(); flyVel = nil end
             end
 
-            -- Ищем ближайшую монету ТОЛЬКО среди кэша
+            -- Ищем лучшую монету: ближайшую, но не рядом с мардером
             local best, bestDist = nil, math.huge
             for _, c in ipairs(coinCache) do
                 if c.Parent and not collected[c] then
                     local d = (c.Position - hrp.Position).Magnitude
-                    if d < bestDist then
+                    local tooCloseToMurderer = false
+                    for _, mpos in ipairs(murderers) do
+                        if (c.Position - mpos).Magnitude < 18 then
+                            tooCloseToMurderer = true
+                            break
+                        end
+                    end
+                    if not tooCloseToMurderer and d < bestDist then
                         bestDist = d
                         best = c
+                    end
+                end
+            end
+
+            -- Если все монеты рядом с мардером — берём любую
+            if not best then
+                for _, c in ipairs(coinCache) do
+                    if c.Parent and not collected[c] then
+                        local d = (c.Position - hrp.Position).Magnitude
+                        if d < bestDist then bestDist = d; best = c end
                     end
                 end
             end
@@ -344,21 +423,40 @@ task.spawn(function()
     end
 end)
 
+-- ============================================================
+-- АВТО-СМЕРТЬ (проверяем несколько вариантов счётчика)
+-- ============================================================
 task.spawn(function()
     while true do
-        task.wait(1)
+        task.wait(0.8)
         if CONFIG.AutoDeath and CONFIG.AutoFarm and not isInLobby() then
-            local bagCount = LP:GetAttribute("BagCount") or 0
-            if bagCount >= 40 then
-                local hum = LP.Character and LP.Character:FindFirstChildOfClass("Humanoid")
-                if hum then hum.Health = 0 end
-                task.wait(3)
-                collected = {}
+            local char = LP.Character
+            if char then
+                local bagCount = 0
+                bagCount = LP:GetAttribute("BagCount") or LP:GetAttribute("Coins") or LP:GetAttribute("Bag") or 0
+                if bagCount == 0 then
+                    local gui = LP:FindFirstChild("PlayerGui")
+                    if gui then
+                        for _, v in ipairs(gui:GetDescendants()) do
+                            if v:IsA("TextLabel") and (v.Text:find("Монет") or v.Text:find("Coins")) then
+                                local num = tonumber(v.Text:match("%d+"))
+                                if num and num > bagCount then bagCount = num end
+                            end
+                        end
+                    end
+                end
+                if bagCount >= 40 then
+                    local hum = char:FindFirstChildOfClass("Humanoid")
+                    if hum then hum.Health = 0 end
+                    task.wait(3)
+                    collected = {}
+                end
             end
         end
     end
 end)
 
+-- ==== AntiAFK ====
 task.spawn(function()
     while true do
         task.wait(60)
@@ -369,21 +467,24 @@ task.spawn(function()
     end
 end)
 
+-- ==== AntiMurderer (экстренный отлёт) ====
 RunService.Heartbeat:Connect(function()
     if not CONFIG.AntiMurderer then return end
     local myRole = detectRole(LP)
     if myRole == "Innocent" then
         for _, plr in ipairs(Players:GetPlayers()) do
             if plr ~= LP and plr.Character then
-                local role = detectRole(plr)
+                local role = roleCache[plr] or detectRole(plr)
                 if role == "Murderer" then
                     local myHrp = LP.Character and LP.Character:FindFirstChild("HumanoidRootPart")
                     local murderHrp = plr.Character:FindFirstChild("HumanoidRootPart")
                     if myHrp and murderHrp then
                         local dist = (myHrp.Position - murderHrp.Position).Magnitude
-                        if dist < 10 then
+                        if dist < 15 then
                             local escapeDir = (myHrp.Position - murderHrp.Position).Unit
-                            myHrp.CFrame = myHrp.CFrame + escapeDir * 5
+                            myHrp.CFrame = myHrp.CFrame + escapeDir * 8
+                            currentTarget = nil
+                            if flyVel then flyVel:Destroy(); flyVel = nil end
                         end
                     end
                 end
@@ -400,6 +501,20 @@ gui.Name = "ExsutClubUI"
 gui.ResetOnSpawn = false
 gui.IgnoreGuiInset = true
 gui.Parent = LP:WaitForChild("PlayerGui")
+
+-- ==== КНОПКА ОТКРЫТИЯ (по центру) ====
+local openBtn = Instance.new("TextButton")
+openBtn.Name = "OpenBtn"
+openBtn.Size = UDim2.new(0, 50, 0, 50)
+openBtn.Position = UDim2.new(0.5, -25, 0.5, -25)
+openBtn.BackgroundColor3 = Color3.fromRGB(0, 170, 255)
+openBtn.Text = "❄"
+openBtn.TextColor3 = Color3.new(1,1,1)
+openBtn.Font = Enum.Font.GothamBlack
+openBtn.TextSize = 24
+openBtn.Visible = false
+openBtn.Parent = gui
+Instance.new("UICorner", openBtn).CornerRadius = UDim.new(1, 0)
 
 local main = Instance.new("Frame")
 main.Size = UDim2.new(0, 500, 0, 600)
@@ -439,7 +554,7 @@ Instance.new("UICorner", topBar).CornerRadius = UDim.new(0, 15)
 local title = Instance.new("TextLabel")
 title.Size = UDim2.new(1, -80, 1, 0)
 title.BackgroundTransparency = 1
-title.Text = "❄ EXSUT CLUB | V64"
+title.Text = "❄ EXSUT CLUB | V65"
 title.TextColor3 = Color3.fromRGB(0, 170, 255)
 title.Font = Enum.Font.GothamBlack
 title.TextSize = 20
@@ -460,6 +575,12 @@ Instance.new("UICorner", closeBtn).CornerRadius = UDim.new(0, 8)
 
 closeBtn.MouseButton1Click:Connect(function() 
     main.Visible = false
+    openBtn.Visible = true
+end)
+
+openBtn.MouseButton1Click:Connect(function()
+    main.Visible = true
+    openBtn.Visible = false
 end)
 
 local content = Instance.new("Frame", main)
@@ -623,4 +744,4 @@ tgText.MouseButton1Click:Connect(function()
     pcall(function() setclipboard("@ExsutClub") end) 
 end)
 
-print("✅ ExsutClub V64 загружен! Без ScrollingFrame. Автофарм: ближайшая монета + оптимизация.")
+print("✅ ExsutClub V65 загружен! Все исправления применены.")
