@@ -1,7 +1,6 @@
 --====================================================================
---  ExsutClub | Script (V78 UI FIX)
---  Исправлен баг с невидимым интерфейсом
---  Кнопка открытия перенесена вверх по центру
+--  ExsutClub | Script (V79 ULTRA UI FIX)
+--  Пофикшен клик по кнопке открытия, интерфейс поднят на верхний слой
 --====================================================================
 if _G.ExsutClubLoaded then return end
 _G.ExsutClubLoaded = true
@@ -63,7 +62,6 @@ local manualVel = nil
 local flyVel = nil
 local tracerFolder = nil
 
--- Утилиты
 local function stopFarmMovement()
     if flyVel then flyVel:Destroy(); flyVel = nil end
 end
@@ -182,7 +180,7 @@ task.spawn(function()
                 local pgui = LocalPlayer:FindFirstChild("PlayerGui")
                 if pgui then
                     local hudGui = pgui:FindFirstChild("ExsutHUD") or Instance.new("ScreenGui")
-                    hudGui.Name = "ExsutHUD"; hudGui.ResetOnSpawn = false; hudGui.Parent = pgui
+                    hudGui.Name = "ExsutHUD"; hudGui.ResetOnSpawn = false; hudGui.DisplayOrder = 999; hudGui.Parent = pgui
                     hudLabel = Instance.new("TextLabel")
                     hudLabel.Size = UDim2.new(0, 150, 0, 40)
                     hudLabel.Position = UDim2.new(1, -160, 0, 10)
@@ -422,7 +420,7 @@ task.spawn(function()
     end
 end)
 
--- Auto Death & AFK & AntiMurderer
+-- Auto Death & AFK
 task.spawn(function()
     while task.wait(1) do
         if CONFIG.AutoDeath and CONFIG.AutoFarm and not isInLobby() then
@@ -473,13 +471,13 @@ local gui = Instance.new("ScreenGui")
 gui.Name = "ExsutClubUI"
 gui.ResetOnSpawn = false
 gui.IgnoreGuiInset = true
-gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling -- Важно для правильного слоя
+gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+gui.DisplayOrder = 999 -- ПОДНИМАЕМ ИНТЕРФЕЙС НА САМЫЙ ВЕРХ (ПОВЕРХ ИГРЫ)
 gui.Parent = LocalPlayer:WaitForChild("PlayerGui")
 
 -- КНОПКА ОТКРЫТИЯ (ВВЕРХУ ПО ЦЕНТРУ)
 local openBtn = Instance.new("TextButton")
 openBtn.Size = UDim2.new(0, 50, 0, 50)
--- Позиция: по центру (0.5), чуть ниже надписи (0, 70)
 openBtn.Position = UDim2.new(0.5, -25, 0, 70)
 openBtn.BackgroundColor3 = Color3.fromRGB(20, 20, 30)
 openBtn.Text = "❄"
@@ -487,7 +485,8 @@ openBtn.TextColor3 = Color3.fromRGB(255, 50, 50)
 openBtn.Font = Enum.Font.GothamBlack
 openBtn.TextSize = 24
 openBtn.Visible = true 
-openBtn.ZIndex = 10
+openBtn.Active = true
+openBtn.ZIndex = 100
 openBtn.Parent = gui
 Instance.new("UICorner", openBtn).CornerRadius = UDim.new(1, 0)
 Instance.new("UIStroke", openBtn).Color = Color3.fromRGB(255, 50, 50)
@@ -501,8 +500,8 @@ main.BackgroundTransparency = 0.1
 main.Active = true
 main.Draggable = true
 main.ClipsDescendants = true
-main.Visible = false -- Скрыто по умолчанию
-main.ZIndex = 5
+main.Visible = false
+main.ZIndex = 99
 main.Parent = gui
 Instance.new("UICorner", main).CornerRadius = UDim.new(0, 15)
 local mainStroke = Instance.new("UIStroke", main)
@@ -515,7 +514,7 @@ bgImage.BackgroundTransparency = 1
 bgImage.Image = "rbxassetid://137540618822053"
 bgImage.ImageTransparency = 0.8
 bgImage.ScaleType = Enum.ScaleType.Crop
-bgImage.ZIndex = 6
+bgImage.ZIndex = 100
 bgImage.Parent = main
 Instance.new("UICorner", bgImage).CornerRadius = UDim.new(0, 15)
 
@@ -524,7 +523,7 @@ local topBar = Instance.new("Frame")
 topBar.Size = UDim2.new(1, 0, 0, 40)
 topBar.BackgroundColor3 = Color3.fromRGB(25, 20, 30)
 topBar.BackgroundTransparency = 0.3
-topBar.ZIndex = 7
+topBar.ZIndex = 101
 topBar.Parent = main
 Instance.new("UICorner", topBar).CornerRadius = UDim.new(0, 15)
 
@@ -537,7 +536,7 @@ title.Font = Enum.Font.GothamBold
 title.TextSize = 16
 title.TextXAlignment = Enum.TextXAlignment.Left
 title.Position = UDim2.new(0, 15, 0, 0)
-title.ZIndex = 8
+title.ZIndex = 102
 title.Parent = topBar
 
 local closeBtn = Instance.new("TextButton")
@@ -548,33 +547,33 @@ closeBtn.Text = "✕"
 closeBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
 closeBtn.Font = Enum.Font.GothamBold
 closeBtn.TextSize = 16
-closeBtn.ZIndex = 8
+closeBtn.ZIndex = 102
 closeBtn.Parent = topBar
 Instance.new("UICorner", closeBtn).CornerRadius = UDim.new(0, 6)
 
--- САЙДБАР (ВКЛАДКИ)
+-- САЙДБАР
 local sidebar = Instance.new("Frame")
 sidebar.Size = UDim2.new(0, 130, 1, -100)
 sidebar.Position = UDim2.new(0, 0, 0, 40)
 sidebar.BackgroundColor3 = Color3.fromRGB(22, 18, 26)
 sidebar.BackgroundTransparency = 0.3
-sidebar.ZIndex = 7
+sidebar.ZIndex = 101
 sidebar.Parent = main
 Instance.new("UICorner", sidebar).CornerRadius = UDim.new(0, 10)
 local sidebarLayout = Instance.new("UIListLayout", sidebar)
 sidebarLayout.Padding = UDim.new(0, 5)
 sidebarLayout.SortOrder = Enum.SortOrder.LayoutOrder
-sidebarLayout.ZIndex = 8
+sidebarLayout.ZIndex = 102
 Instance.new("UIPadding", sidebar).PaddingTop = UDim.new(0, 10)
 Instance.new("UIPadding", sidebar).PaddingLeft = UDim.new(0, 5)
 Instance.new("UIPadding", sidebar).PaddingRight = UDim.new(0, 5)
 
--- КОНТЕНТ (ПОЛЯ)
+-- КОНТЕНТ
 local content = Instance.new("Frame")
 content.Size = UDim2.new(1, -140, 1, -100)
 content.Position = UDim2.new(0, 130, 0, 40)
 content.BackgroundTransparency = 1
-content.ZIndex = 7
+content.ZIndex = 101
 content.Parent = main
 Instance.new("UIPadding", content).PaddingLeft = UDim.new(0, 10)
 Instance.new("UIPadding", content).PaddingTop = UDim.new(0, 5)
@@ -585,7 +584,7 @@ bottomFrame.Size = UDim2.new(1, 0, 0, 55)
 bottomFrame.Position = UDim2.new(0, 0, 1, -55)
 bottomFrame.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
 bottomFrame.BackgroundTransparency = 0.4
-bottomFrame.ZIndex = 7
+bottomFrame.ZIndex = 101
 Instance.new("UICorner", bottomFrame).CornerRadius = UDim.new(0, 15)
 
 local tgText = Instance.new("TextLabel", bottomFrame)
@@ -597,7 +596,7 @@ tgText.TextColor3 = Color3.fromRGB(0, 170, 255)
 tgText.Font = Enum.Font.GothamBold
 tgText.TextSize = 14
 tgText.TextXAlignment = Enum.TextXAlignment.Left
-tgText.ZIndex = 8
+tgText.ZIndex = 102
 tgText.MouseButton1Click:Connect(function() pcall(function() setclipboard("@ExsutClub") end) end)
 
 -- СИСТЕМА ВКЛАДОК
@@ -614,7 +613,7 @@ local function createTab(name, icon, pageName, order)
     btn.Font = Enum.Font.GothamBold
     btn.TextSize = 12
     btn.TextXAlignment = Enum.TextXAlignment.Left
-    btn.ZIndex = 8
+    btn.ZIndex = 102
     btn.Parent = sidebar
     Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 6)
     Instance.new("UIPadding", btn).PaddingLeft = UDim.new(0, 10)
@@ -638,14 +637,14 @@ local function createPage(name)
     frame.BackgroundTransparency = 1
     frame.Visible = false
     frame.CanvasSize = UDim2.new(0, 0, 0, 0)
-    frame.AutomaticCanvasSize = Enum.AutomaticSize.Y -- АВТО-РАЗМЕР КОНТЕНТА
+    frame.AutomaticCanvasSize = Enum.AutomaticSize.Y
     frame.ScrollBarThickness = 2
-    frame.ZIndex = 8
+    frame.ZIndex = 102
     frame.Parent = content
     local layout = Instance.new("UIListLayout", frame)
     layout.Padding = UDim.new(0, 6)
     layout.SortOrder = Enum.SortOrder.LayoutOrder
-    layout.ZIndex = 9
+    layout.ZIndex = 103
     pages[name] = frame
     return frame
 end
@@ -662,7 +661,6 @@ createTab("Local", "🏃", "Local", 3)
 createTab("ESP", "👁", "ESP", 4)
 createTab("Misc", "⚙", "Misc", 5)
 
--- КОМПОНЕНТЫ UI
 local uiOrderCounter = 0
 
 local function createToggle(parent, text, defaultState, callback)
@@ -672,7 +670,7 @@ local function createToggle(parent, text, defaultState, callback)
     frame.BackgroundColor3 = Color3.fromRGB(30, 25, 35)
     frame.BackgroundTransparency = 0.3
     frame.LayoutOrder = uiOrderCounter
-    frame.ZIndex = 9
+    frame.ZIndex = 103
     Instance.new("UICorner", frame).CornerRadius = UDim.new(0, 6)
     
     local lbl = Instance.new("TextLabel", frame)
@@ -684,14 +682,14 @@ local function createToggle(parent, text, defaultState, callback)
     lbl.TextSize = 13
     lbl.TextXAlignment = Enum.TextXAlignment.Left
     lbl.Position = UDim2.new(0, 10, 0, 0)
-    lbl.ZIndex = 10
+    lbl.ZIndex = 104
     
     local btn = Instance.new("TextButton", frame)
     btn.Size = UDim2.new(0, 40, 0, 20)
     btn.Position = UDim2.new(1, -50, 0.5, -10)
     btn.BackgroundColor3 = defaultState and Color3.fromRGB(255, 50, 50) or Color3.fromRGB(60, 60, 60)
     btn.Text = ""
-    btn.ZIndex = 10
+    btn.ZIndex = 104
     btn.Parent = frame
     Instance.new("UICorner", btn).CornerRadius = UDim.new(1, 0)
     
@@ -699,7 +697,7 @@ local function createToggle(parent, text, defaultState, callback)
     circle.Size = UDim2.new(0, 16, 0, 16)
     circle.Position = defaultState and UDim2.new(1, -18, 0.5, -8) or UDim2.new(0, 2, 0.5, -8)
     circle.BackgroundColor3 = Color3.new(1,1,1)
-    circle.ZIndex = 11
+    circle.ZIndex = 105
     Instance.new("UICorner", circle).CornerRadius = UDim.new(1, 0)
     
     btn.MouseButton1Click:Connect(function()
@@ -720,7 +718,7 @@ local function createButton(parent, text, callback)
     btn.Font = Enum.Font.GothamBold
     btn.TextSize = 13
     btn.LayoutOrder = uiOrderCounter
-    btn.ZIndex = 9
+    btn.ZIndex = 103
     Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 6)
     btn.MouseButton1Click:Connect(callback)
 end
@@ -732,7 +730,7 @@ local function createSlider(parent, text, min, max, default, callback)
     frame.BackgroundColor3 = Color3.fromRGB(30, 25, 35)
     frame.BackgroundTransparency = 0.3
     frame.LayoutOrder = uiOrderCounter
-    frame.ZIndex = 9
+    frame.ZIndex = 103
     Instance.new("UICorner", frame).CornerRadius = UDim.new(0, 6)
     
     local lbl = Instance.new("TextLabel", frame)
@@ -744,26 +742,26 @@ local function createSlider(parent, text, min, max, default, callback)
     lbl.Font = Enum.Font.GothamBold
     lbl.TextSize = 12
     lbl.TextXAlignment = Enum.TextXAlignment.Left
-    lbl.ZIndex = 10
+    lbl.ZIndex = 104
     
     local bar = Instance.new("Frame", frame)
     bar.Size = UDim2.new(1, -20, 0, 6)
     bar.Position = UDim2.new(0, 10, 0, 30)
     bar.BackgroundColor3 = Color3.fromRGB(60, 60, 60)
-    bar.ZIndex = 10
+    bar.ZIndex = 104
     Instance.new("UICorner", bar).CornerRadius = UDim.new(1, 0)
     
     local fill = Instance.new("Frame", bar)
     fill.Size = UDim2.new((default - min)/(max - min), 0, 1, 0)
     fill.BackgroundColor3 = Color3.fromRGB(255, 50, 50)
-    fill.ZIndex = 11
+    fill.ZIndex = 105
     Instance.new("UICorner", fill).CornerRadius = UDim.new(1, 0)
     
     local knob = Instance.new("Frame", bar)
     knob.Size = UDim2.new(0, 16, 0, 16)
     knob.Position = UDim2.new((default - min)/(max - min), -8, 0.5, -8)
     knob.BackgroundColor3 = Color3.new(1,1,1)
-    knob.ZIndex = 12
+    knob.ZIndex = 106
     Instance.new("UICorner", knob).CornerRadius = UDim.new(1, 0)
     
     local dragging = false
@@ -829,9 +827,17 @@ createButton(pageMisc, "🔄 Rejoin (текущий)", function()
     pcall(function() TeleportService:TeleportToPlaceInstance(game.PlaceId, game.JobId, LocalPlayer) end)
 end)
 
--- Переключение видимости
-closeBtn.MouseButton1Click:Connect(function() main.Visible = false; openBtn.Visible = true end)
-openBtn.MouseButton1Click:Connect(function() main.Visible = true; openBtn.Visible = false end)
+-- Переключение видимости (С ДЕБАГ ПРИНТОМ)
+closeBtn.MouseButton1Click:Connect(function() 
+    main.Visible = false
+    openBtn.Visible = true 
+end)
+
+openBtn.MouseButton1Click:Connect(function() 
+    print("Кнопка нажата! Открываем меню...")
+    main.Visible = true 
+    openBtn.Visible = false 
+end)
 
 pages["Farm"].Visible = true
-print("✅ ExsutClub | Script (V78) успешно загружен! Интерфейс пофикшен.")
+print("✅ ExsutClub | Script (V79) успешно загружен! Интерфейс поднят на верхний слой.")
