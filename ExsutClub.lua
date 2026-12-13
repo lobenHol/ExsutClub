@@ -1,5 +1,5 @@
 --====================================================================
---  ExsutClub | Script (V71 + Speed Slider FIX)
+--  ExsutClub | Script (V71 ULTIMATE ANTI-AFK + SPEED SLIDER FIX)
 --====================================================================
 if _G.ExsutClubLoaded then return end
 _G.ExsutClubLoaded = true
@@ -10,6 +10,7 @@ local UIS = game:GetService("UserInputService")
 local TeleportService = game:GetService("TeleportService")
 local Lighting = game:GetService("Lighting")
 local HttpService = game:GetService("HttpService")
+local VirtualUser = game:GetService("VirtualUser")
 local LP = Players.LocalPlayer
 
 local CONFIG = {
@@ -583,17 +584,30 @@ task.spawn(function()
     end
 end)
 
--- Anti-AFK & Anti-Murderer
+-- ==== УЛЬТИМАТИВНЫЙ ANTI-AFK ====
+LP.Idled:Connect(function()
+    if CONFIG.AntiAFK then
+        pcall(function()
+            VirtualUser:CaptureController()
+            VirtualUser:ClickButton2(Vector2.new())
+        end)
+    end
+end)
+
 task.spawn(function()
     while true do
-        task.wait(15)
+        task.wait(10)
         if CONFIG.AntiAFK then
             local char = LP.Character
             if char then
                 local hum = char:FindFirstChildOfClass("Humanoid")
-                if hum then hum:Move(Vector3.new(math.random(-1,1), 0, math.random(-1,1)), Vector3.new(0,0,0)); hum.Jump = true end
+                if hum then hum.Jump = true end
+                pcall(function()
+                    VirtualUser:CaptureController()
+                    VirtualUser:ClickButton2(Vector2.new())
+                end)
                 local camera = workspace.CurrentCamera
-                if camera then camera.CFrame = camera.CFrame * CFrame.Angles(0, math.rad(1), 0) end
+                if camera then camera.CFrame = camera.CFrame * CFrame.Angles(0, math.rad(5), 0) end
             end
         end
     end
@@ -896,14 +910,12 @@ local function createSlider(parent, text, min, max, default, callback)
     Instance.new("UICorner", knob).CornerRadius = UDim.new(1, 0)
 
     local dragging = false
-    -- Отключаем Draggable у окна при клике на ползунок, чтобы не двигалось окно
     bar.InputBegan:Connect(function(input) 
         if input.UserInputType == Enum.UserInputType.MouseButton1 then 
             dragging = true 
             main.Active = false 
         end 
     end)
-    -- Включаем обратно
     UIS.InputEnded:Connect(function(input) 
         if input.UserInputType == Enum.UserInputType.MouseButton1 then 
             dragging = false 
@@ -964,4 +976,4 @@ createButton(pageTeleport, "🔄 Rejoin (текущий)", function()
 end)
 
 pages["Farm"].Visible = true
-print("✅ ExsutClub V71 + Speed Slider FIX загружен!")
+print("✅ ExsutClub V71 + ULTIMATE Anti-AFK загружен!")
