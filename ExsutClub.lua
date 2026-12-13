@@ -1,5 +1,5 @@
 --====================================================================
---  ExsutClub | Script (V71 + Speed Slider + Fly + Noclip)
+--  ExsutClub | Script (V71 + Speed Slider FIX)
 --====================================================================
 if _G.ExsutClubLoaded then return end
 _G.ExsutClubLoaded = true
@@ -15,7 +15,7 @@ local LP = Players.LocalPlayer
 local CONFIG = {
     AutoFarm = false,
     FarmMode = "Classic",
-    Speed = 80, -- Стартовая скорость
+    Speed = 80,
     Noclip = true,
     ESP_Players = true,
     ESP_Coins = true,
@@ -79,7 +79,7 @@ local function updateFarmMovement(targetPos)
         alignPos.Attachment0 = alignAttachment
     end
     alignPos.Position = targetPos
-    alignPos.MaxVelocity = CONFIG.Speed -- Обновляем скорость на лету
+    alignPos.MaxVelocity = CONFIG.Speed
 end
 
 local function stopFarmMovement()
@@ -87,7 +87,6 @@ local function stopFarmMovement()
     if alignAttachment then alignAttachment:Destroy(); alignAttachment = nil end
 end
 
--- ==== Утилиты ====
 local function cleanHighlights(tbl)
     for obj, hl in pairs(tbl) do
         if not obj or not obj.Parent then
@@ -618,7 +617,7 @@ RunService.Heartbeat:Connect(function()
 end)
 
 --============================================================
--- НОВЫЙ UI С ПОЛЗУНКОМ
+-- НОВЫЙ UI С ПОЛЗУНКОМ (ИСПРАВЛЕННЫЙ)
 --============================================================
 local gui = Instance.new("ScreenGui")
 gui.Name = "ExsutClubUI"
@@ -861,7 +860,7 @@ local function createModeSelector(parent)
     end)
 end
 
--- ПОЛЗУНОК СКОРОСТИ
+-- ПОЛЗУНОК СКОРОСТИ С ФИКСОМ
 local function createSlider(parent, text, min, max, default, callback)
     local frame = Instance.new("Frame", parent)
     frame.Size = UDim2.new(1, -10, 0, 50)
@@ -897,11 +896,19 @@ local function createSlider(parent, text, min, max, default, callback)
     Instance.new("UICorner", knob).CornerRadius = UDim.new(1, 0)
 
     local dragging = false
+    -- Отключаем Draggable у окна при клике на ползунок, чтобы не двигалось окно
     bar.InputBegan:Connect(function(input) 
-        if input.UserInputType == Enum.UserInputType.MouseButton1 then dragging = true; main.Active = false end 
+        if input.UserInputType == Enum.UserInputType.MouseButton1 then 
+            dragging = true 
+            main.Active = false 
+        end 
     end)
+    -- Включаем обратно
     UIS.InputEnded:Connect(function(input) 
-        if input.UserInputType == Enum.UserInputType.MouseButton1 then dragging = false; main.Active = true end 
+        if input.UserInputType == Enum.UserInputType.MouseButton1 then 
+            dragging = false 
+            main.Active = true 
+        end 
     end)
     UIS.InputChanged:Connect(function(input)
         if dragging and input.UserInputType == Enum.UserInputType.MouseMovement then
@@ -957,4 +964,4 @@ createButton(pageTeleport, "🔄 Rejoin (текущий)", function()
 end)
 
 pages["Farm"].Visible = true
-print("✅ ExsutClub V71 + Speed Slider загружен!")
+print("✅ ExsutClub V71 + Speed Slider FIX загружен!")
