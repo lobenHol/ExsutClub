@@ -1,6 +1,5 @@
 --====================================================================
---  ExsutClub | Script (V71 + Smart 3D Movement)
---  Плавный подъем по этажам без вылетов в космос
+--  ExsutClub | Script (V71 ULTIMATE ANTI-AFK + SPEED SLIDER FIX)
 --====================================================================
 if _G.ExsutClubLoaded then return end
 _G.ExsutClubLoaded = true
@@ -18,8 +17,7 @@ local CONFIG = {
     AutoFarm = false,
     FarmMode = "Classic",
     Speed = 80,
-    AutoDeath = true,
-    AutoDeathBagLimit = 40,
+    Noclip = true,
     ESP_Players = true,
     ESP_Coins = true,
     ESP_Guns = true,
@@ -29,16 +27,18 @@ local CONFIG = {
     GodMode = false,
     AntiAFK = true,
     AntiMurderer = true,
-    AutoRejoin = false,
     Fly = false,
     SpeedHack = false,
-    Noclip = true,
     InfiniteJump = false,
     KillAura = false,
     BigHitbox = false,
     GunGrabber = false,
+    AutoDeath = true,
+    AutoDeathBagLimit = 40,
+    LevelFarmKillRange = 25,
     FPSBoost = false,
     CoinHUD = true,
+    AutoRejoin = false,
 }
 
 local collected = {}
@@ -50,15 +50,58 @@ local originalSizes = {}
 local antiMurdererCooldown = 0
 local lastCoinScan = 0
 local coinCache = {}
+local levelFarmActive = false
 local hudLabel = nil
 local manualVel = nil
 local flyVel = nil
+
+-- ==== ФИЗИКА: AlignPosition ====
+local alignPos = nil
+local alignAttachment = nil
+
+local function updateFarmMovement(targetPos)
+    local char = LP.Character
+    local hrp = char and char:FindFirstChild("HumanoidRootPart")
+    if not hrp then return end
+
+    if not alignPos or alignPos.Parent ~= hrp then
+        if alignPos then alignPos:Destroy() end
+        if alignAttachment then alignAttachment:Destroy() end
+
+        alignPos = Instance.new("AlignPosition")
+        alignPos.Mode = Enum.PositionAlignmentMode.OneAttachment
+        alignPos.MaxForce = math.huge
+        alignPos.MaxVelocity = CONFIG.Speed
+        alignPos.Responsiveness = 30
+        alignPos.Parent = hrp
+
+        alignAttachment = Instance.new("Attachment")
+        alignAttachment.Parent = hrp
+        alignPos.Attachment0 = alignAttachment
+    end
+    alignPos.Position = targetPos
+    alignPos.MaxVelocity = CONFIG.Speed
+end
+
+local function stopFarmMovement()
+    if alignPos then alignPos:Destroy(); alignPos = nil end
+    if alignAttachment then alignAttachment:Destroy(); alignAttachment = nil end
+end
+
+local function cleanHighlights(tbl)
+    for obj, hl in pairs(tbl) do
+        if not obj or not obj.Parent then
+            if hl and hl.Parent then hl:Destroy() end
+            tbl[obj] = nil
+        end
+    end
+end
 
 local function isInLobby()
     local gui = LP:FindFirstChild("PlayerGui")
     if not gui then return true end
     for _, v in ipairs(gui:GetDescendants()) do
-        if v:IsA("TextLabel") and (v.Text:find("Игра начинается") or v.Text:find("Waiting for your turn") or v.Text:find("WAITING FOR YOUR TURN")) then
+        if v:IsA("TextLabel") and (v.Text:find("Игра начинается") or v.Text:find("Waiting for your turn")) then
             return true
         end
     end
@@ -125,7 +168,9 @@ local function getBagCoinCount()
 end
 
 LP.CharacterAdded:Connect(function(char)
-    currentTarget = nil; collected = {}; roleCache = {}; antiMurdererCooldown = 0
+    stopFarmMovement()
+    if manualVel then manualVel:Destroy(); manualVel = nil end
+    currentTarget = nil; collected = {}; roleCache = {}; antiMurdererCooldown = 0; levelFarmActive = false
     char:WaitForChild("HumanoidRootPart", 5)
 end)
 
@@ -200,6 +245,8 @@ RunService.Heartbeat:Connect(function()
     if not CONFIG.AutoShoot or detectRole(LP) ~= "Sheriff" then return end
     local char = LP.Character
     if not char then return end
+    local myHrp = char:FindFirstChild("HumanoidRootPart")
+    if not myHrp then return end
     for _, plr in ipairs(Players:GetPlayers()) do
         if plr ~= LP and plr.Character and detectRole(plr) == "Murderer" then
             local murderHrp = plr.Character:FindFirstChild("HumanoidRootPart")
@@ -257,9 +304,7 @@ task.spawn(function()
                     if highlights[plr] then highlights[plr]:Destroy(); highlights[plr] = nil end
                 end
             end
-            for obj, hl in pairs(highlights) do
-                if not obj or not obj.Parent then hl:Destroy(); highlights[obj] = nil end
-            end
+            cleanHighlights(highlights)
             if CONFIG.ESP_Coins then
                 refreshCoinCache()
                 for _, coin in ipairs(coinCache) do
@@ -273,15 +318,13 @@ task.spawn(function()
                         coinHighlights[coin] = hl
                     end
                 end
-                for obj, hl in pairs(coinHighlights) do
-                    if not obj or not obj.Parent then hl:Destroy(); coinHighlights[obj] = nil end
-                end
+                cleanHighlights(coinHighlights)
             end
         end
     end
 end)
 
--- Остальная логика
+-- Движение и Fly
 RunService.Heartbeat:Connect(function()
     if CONFIG.KillAura then
         local char = LP.Character
@@ -391,80 +434,117 @@ RunService.RenderStepped:Connect(function()
     manualVel.Velocity = dir.Magnitude > 0 and dir.Unit * CONFIG.Speed or Vector3.new(0,0,0)
 end)
 
--- ==== АВТОФАРМ С ПЛАВНЫМ ПОДЪЕМОМ (БЕЗ ВЫЛЕТОВ) ====
+-- АВТОФАРМ
 task.spawn(function()
     while true do
         if CONFIG.AutoFarm then
             if isInLobby() then
-                if flyVel then flyVel:Destroy(); flyVel = nil end
-                currentTarget = nil
+                stopFarmMovement()
+                currentTarget = nil; levelFarmActive = false
                 task.wait(0.5); continue
             end
 
-            refreshCoinCache()
-            if #coinCache == 0 then 
-                if flyVel then flyVel:Destroy(); flyVel = nil end
-                task.wait(0.3); continue 
-            end
-
-            local hrp = LP.Character and LP.Character:FindFirstChild("HumanoidRootPart")
-            if not hrp then 
-                if flyVel then flyVel:Destroy(); flyVel = nil end
-                currentTarget = nil
-                task.wait(0.2); continue 
-            end
-
-            if flyVel and flyVel.Parent ~= hrp then
-                flyVel:Destroy(); flyVel = nil
-            end
-
-            local hum = LP.Character:FindFirstChildOfClass("Humanoid")
-            if not hum or hum.Health <= 0 then
-                if flyVel then flyVel:Destroy(); flyVel = nil end
-                currentTarget = nil
-                task.wait(0.3); continue
-            end
-
-            local murderers = {}
-            for _, plr in ipairs(Players:GetPlayers()) do
-                if plr ~= LP and plr.Character then
-                    local role = roleCache[plr] or detectRole(plr)
-                    if role == "Murderer" then
-                        local mhrp = plr.Character:FindFirstChild("HumanoidRootPart")
-                        if mhrp then table.insert(murderers, mhrp.Position) end
+            if CONFIG.FarmMode == "LevelFarm" and levelFarmActive then
+                local myRole = detectRole(LP)
+                local char = LP.Character
+                local hum = char and char:FindFirstChildOfClass("Humanoid")
+                if not char or not hum or hum.Health <= 0 then
+                    levelFarmActive = false; stopFarmMovement(); task.wait(0.5); continue
+                end
+                if myRole == "Murderer" then
+                    local myHrp = char:FindFirstChild("HumanoidRootPart")
+                    local killed = false
+                    for _, plr in ipairs(Players:GetPlayers()) do
+                        if plr ~= LP and plr.Character then
+                            local thrp = plr.Character:FindFirstChild("HumanoidRootPart")
+                            if thrp and myHrp and (thrp.Position - myHrp.Position).Magnitude < CONFIG.LevelFarmKillRange then
+                                local knife = nil
+                                for _, tool in ipairs(char:GetChildren()) do
+                                    if tool:IsA("Tool") and tool.Name:lower():find("knife") then knife = tool; break end
+                                end
+                                if knife then pcall(function() knife:Activate() end); killed = true end
+                            end
+                        end
                     end
+                    if not killed then
+                        local nearestPlr, nearestDist = nil, math.huge
+                        for _, plr in ipairs(Players:GetPlayers()) do
+                            if plr ~= LP and plr.Character then
+                                local thrp = plr.Character:FindFirstChild("HumanoidRootPart")
+                                if thrp and myHrp then
+                                    local d = (thrp.Position - myHrp.Position).Magnitude
+                                    if d < nearestDist then nearestDist = d; nearestPlr = thrp end
+                                end
+                            end
+                        end
+                        if nearestPlr and myHrp then updateFarmMovement(nearestPlr.Position) end
+                    else
+                        stopFarmMovement()
+                    end
+                    task.wait(0.1); continue
+                elseif myRole == "Sheriff" then
+                    local murderer = nil
+                    for _, plr in ipairs(Players:GetPlayers()) do
+                        if plr ~= LP and plr.Character and detectRole(plr) == "Murderer" then murderer = plr.Character; break end
+                    end
+                    if murderer then
+                        local myHrp = char:FindFirstChild("HumanoidRootPart")
+                        local murderHrp = murderer:FindFirstChild("HumanoidRootPart")
+                        if myHrp and murderHrp then
+                            local gun = nil
+                            for _, tool in ipairs(char:GetChildren()) do
+                                if tool:IsA("Tool") and (tool.Name:lower():find("gun") or tool.Name:lower():find("revolver")) then gun = tool; break end
+                            end
+                            if gun then
+                                workspace.CurrentCamera.CFrame = CFrame.new(workspace.CurrentCamera.CFrame.Position, murderHrp.Position)
+                                pcall(function() gun:Activate() end)
+                            end
+                        end
+                    end
+                    stopFarmMovement()
+                    task.wait(0.2); continue
+                else
+                    if hum then hum.Health = 0 end
+                    task.wait(3); collected = {}; levelFarmActive = false; continue
                 end
             end
 
-            if currentTarget and (not currentTarget.Parent or collected[currentTarget]) then
-                currentTarget = nil
-                if flyVel then flyVel:Destroy(); flyVel = nil end
+            refreshCoinCache()
+            if #coinCache == 0 then
+                if CONFIG.FarmMode == "LevelFarm" and CONFIG.AutoDeath and getBagCoinCount() >= CONFIG.AutoDeathBagLimit then levelFarmActive = true end
+                stopFarmMovement()
+                task.wait(0.3); continue
             end
+
+            local hrp = LP.Character and LP.Character:FindFirstChild("HumanoidRootPart")
+            if not hrp then stopFarmMovement(); currentTarget = nil; task.wait(0.2); continue end
+            local hum = LP.Character:FindFirstChildOfClass("Humanoid")
+            if not hum or hum.Health <= 0 then stopFarmMovement(); currentTarget = nil; task.wait(0.3); continue end
+
+            local murderers = {}
+            for _, plr in ipairs(Players:GetPlayers()) do
+                if plr ~= LP and plr.Character and detectRole(plr) == "Murderer" then
+                    local mhrp = plr.Character:FindFirstChild("HumanoidRootPart")
+                    if mhrp then table.insert(murderers, mhrp.Position) end
+                end
+            end
+
+            if currentTarget and (not currentTarget.Parent or collected[currentTarget]) then currentTarget = nil; stopFarmMovement() end
 
             local best, bestDist = nil, math.huge
             for _, c in ipairs(coinCache) do
                 if c.Parent and not collected[c] then
                     local d = (c.Position - hrp.Position).Magnitude
-                    local tooCloseToMurderer = false
-                    for _, mpos in ipairs(murderers) do
-                        if (c.Position - mpos).Magnitude < 18 then
-                            tooCloseToMurderer = true
-                            break
-                        end
+                    local tooClose = false
+                    if CONFIG.FarmMode == "Safe" then
+                        for _, mpos in ipairs(murderers) do if (c.Position - mpos).Magnitude < 18 then tooClose = true; break end end
                     end
-                    if not tooCloseToMurderer and d < bestDist then
-                        bestDist = d
-                        best = c
-                    end
+                    if not tooClose and d < bestDist then bestDist = d; best = c end
                 end
             end
-
             if not best then
                 for _, c in ipairs(coinCache) do
-                    if c.Parent and not collected[c] then
-                        local d = (c.Position - hrp.Position).Magnitude
-                        if d < bestDist then bestDist = d; best = c end
-                    end
+                    if c.Parent and not collected[c] then local d = (c.Position - hrp.Position).Magnitude; if d < bestDist then bestDist = d; best = c end end
                 end
             end
             currentTarget = best
@@ -472,49 +552,19 @@ task.spawn(function()
             if currentTarget then
                 local dist = (currentTarget.Position - hrp.Position).Magnitude
                 if dist < 3 then
-                    if flyVel then flyVel:Destroy(); flyVel = nil end
-                    task.wait(0.1)
-                    collected[currentTarget] = true
-                    currentTarget = nil
-                    task.wait(0.03)
+                    stopFarmMovement()
+                    task.wait(0.1); collected[currentTarget] = true; currentTarget = nil; task.wait(0.03)
                 else
-                    if not flyVel then
-                        flyVel = Instance.new("BodyVelocity")
-                        flyVel.MaxForce = Vector3.new(10000, 0, 10000) -- Строго горизонтальный полет
-                        flyVel.Parent = hrp
-                    end
-
-                    -- ПЛАВНЫЙ ПОДЪЕМ: Если монета на 2-3 этаже, мы плавно поднимаемся
-                    local myPos = hrp.Position
-                    local targetPos = currentTarget.Position
-                    local diffY = targetPos.Y - myPos.Y
-                    
-                    -- Если перепад высоты небольшой, плавно двигаемся по Y
-                    local targetVelY = 0
-                    if math.abs(diffY) > 1 then
-                        if math.abs(diffY) > 20 then
-                            targetVelY = (diffY > 0 and 1 or -1) * math.min(CONFIG.Speed / 2, math.abs(diffY) * 2)
-                        else
-                            targetVelY = diffY * 5
-                        end
-                    end
-                    
-                    local dirXZ = Vector3.new(targetPos.X - myPos.X, 0, targetPos.Z - myPos.Z).Unit
-                    if dirXZ.Magnitude == 0 then dirXZ = Vector3.new(0,0,0) end
-
-                    flyVel.MaxForce = Vector3.new(10000, 10000, 10000) -- Включаем силу по Y, чтобы подниматься
-                    flyVel.Velocity = (dirXZ * CONFIG.Speed) + Vector3.new(0, targetVelY, 0)
-                    
+                    updateFarmMovement(currentTarget.Position)
                     task.wait(0.04)
                 end
             else
-                if flyVel then flyVel.Velocity = Vector3.new(0,0,0) end
+                stopFarmMovement()
                 task.wait(0.15)
             end
         else
-            if flyVel then flyVel:Destroy(); flyVel = nil end
-            currentTarget = nil
-            task.wait(0.5)
+            stopFarmMovement()
+            currentTarget = nil; levelFarmActive = false; task.wait(0.5)
         end
     end
 end)
@@ -523,7 +573,8 @@ end)
 task.spawn(function()
     while true do
         task.wait(1)
-        if CONFIG.AutoDeath and CONFIG.AutoFarm and not isInLobby() then
+        if CONFIG.AutoDeath and CONFIG.AutoFarm and not isInLobby() and CONFIG.FarmMode ~= "LevelFarm" then
+            if CONFIG.FarmMode == "CoinsOnly" then task.wait(1); continue end
             local char = LP.Character
             if char and getBagCoinCount() >= CONFIG.AutoDeathBagLimit then
                 local hum = char:FindFirstChildOfClass("Humanoid")
@@ -533,23 +584,35 @@ task.spawn(function()
     end
 end)
 
--- Anti-AFK
+-- ==== УЛЬТИМАТИВНЫЙ ANTI-AFK ====
+LP.Idled:Connect(function()
+    if CONFIG.AntiAFK then
+        pcall(function()
+            VirtualUser:CaptureController()
+            VirtualUser:ClickButton2(Vector2.new())
+        end)
+    end
+end)
+
 task.spawn(function()
     while true do
-        task.wait(15)
+        task.wait(10)
         if CONFIG.AntiAFK then
             local char = LP.Character
             if char then
                 local hum = char:FindFirstChildOfClass("Humanoid")
-                if hum then hum:Move(Vector3.new(math.random(-1,1), 0, math.random(-1,1)), Vector3.new(0,0,0)); hum.Jump = true end
+                if hum then hum.Jump = true end
+                pcall(function()
+                    VirtualUser:CaptureController()
+                    VirtualUser:ClickButton2(Vector2.new())
+                end)
                 local camera = workspace.CurrentCamera
-                if camera then camera.CFrame = camera.CFrame * CFrame.Angles(0, math.rad(1), 0) end
+                if camera then camera.CFrame = camera.CFrame * CFrame.Angles(0, math.rad(5), 0) end
             end
         end
     end
 end)
 
--- Anti-Murderer
 RunService.Heartbeat:Connect(function()
     if not CONFIG.AntiMurderer or CONFIG.AutoFarm then return end
     local now = tick()
@@ -561,14 +624,14 @@ RunService.Heartbeat:Connect(function()
             if myHrp and murderHrp and (myHrp.Position - murderHrp.Position).Magnitude < 15 then
                 antiMurdererCooldown = now
                 myHrp.CFrame = myHrp.CFrame + (myHrp.Position - murderHrp.Position).Unit * 8
-                currentTarget = nil; if flyVel then flyVel:Destroy(); flyVel = nil end
+                currentTarget = nil; stopFarmMovement()
             end
         end
     end
 end)
 
 --============================================================
--- UI
+-- НОВЫЙ UI С ПОЛЗУНКОМ (ИСПРАВЛЕННЫЙ)
 --============================================================
 local gui = Instance.new("ScreenGui")
 gui.Name = "ExsutClubUI"
@@ -620,7 +683,7 @@ Instance.new("UICorner", topBar).CornerRadius = UDim.new(0, 15)
 local title = Instance.new("TextLabel")
 title.Size = UDim2.new(1, -100, 1, 0)
 title.BackgroundTransparency = 1
-title.Text = "Exsut Club | V71 (3D Fix)"
+title.Text = "Exsut Club | V71"
 title.TextColor3 = Color3.fromRGB(255, 255, 255)
 title.Font = Enum.Font.GothamBold
 title.TextSize = 16
@@ -811,6 +874,7 @@ local function createModeSelector(parent)
     end)
 end
 
+-- ПОЛЗУНОК СКОРОСТИ С ФИКСОМ
 local function createSlider(parent, text, min, max, default, callback)
     local frame = Instance.new("Frame", parent)
     frame.Size = UDim2.new(1, -10, 0, 50)
@@ -894,7 +958,7 @@ createToggle(pageMisc, "GodMode", CONFIG.GodMode, function(s) CONFIG.GodMode = s
 
 createToggle(pageFarm, "Auto Farm", CONFIG.AutoFarm, function(s) CONFIG.AutoFarm = s end)
 createModeSelector(pageFarm)
-createSlider(pageFarm, "⚡ Скорость", 10, 150, CONFIG.Speed, function(val) CONFIG.Speed = val end)
+createSlider(pageFarm, "⚡ Скорость", 10, 150, CONFIG.Speed, function(val) CONFIG.Speed = val end) -- ВОТ ОН
 createToggle(pageFarm, "Auto Death (40)", CONFIG.AutoDeath, function(s) CONFIG.AutoDeath = s end)
 createToggle(pageFarm, "Anti-Murderer", CONFIG.AntiMurderer, function(s) CONFIG.AntiMurderer = s end)
 
@@ -912,4 +976,4 @@ createButton(pageTeleport, "🔄 Rejoin (текущий)", function()
 end)
 
 pages["Farm"].Visible = true
-print("✅ ExsutClub V71 + 3D Fix загружен! Теперь плавно поднимается по этажам.")
+print("✅ ExsutClub V71 + ULTIMATE Anti-AFK загружен!")
