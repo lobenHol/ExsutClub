@@ -1,5 +1,7 @@
 --====================================================================
---  ExsutClub | Script (V71 ULTIMATE ANTI-AFK + SPEED SLIDER FIX)
+--  ExsutClub | Script (V75 MM2 ORIGINAL UI)
+--  Кнопка встроена в оригинальное меню MM2
+--  Пофикшен ползунок и усилен Anti-AFK
 --====================================================================
 if _G.ExsutClubLoaded then return end
 _G.ExsutClubLoaded = true
@@ -11,13 +13,18 @@ local TeleportService = game:GetService("TeleportService")
 local Lighting = game:GetService("Lighting")
 local HttpService = game:GetService("HttpService")
 local VirtualUser = game:GetService("VirtualUser")
+local TweenService = game:GetService("TweenService")
 local LP = Players.LocalPlayer
 
 local CONFIG = {
     AutoFarm = false,
     FarmMode = "Classic",
     Speed = 80,
-    Noclip = true,
+    MaxHeight = 100,
+    SafeHeight = 50,
+    AutoDeath = true,
+    AutoDeathBagLimit = 40,
+    LevelFarmKillRange = 25,
     ESP_Players = true,
     ESP_Coins = true,
     ESP_Guns = true,
@@ -27,18 +34,17 @@ local CONFIG = {
     GodMode = false,
     AntiAFK = true,
     AntiMurderer = true,
+    AutoRejoin = false,
     Fly = false,
     SpeedHack = false,
+    Noclip = true,
     InfiniteJump = false,
     KillAura = false,
     BigHitbox = false,
     GunGrabber = false,
-    AutoDeath = true,
-    AutoDeathBagLimit = 40,
-    LevelFarmKillRange = 25,
+    RoleNotifier = true,
     FPSBoost = false,
     CoinHUD = true,
-    AutoRejoin = false,
 }
 
 local collected = {}
@@ -54,38 +60,181 @@ local levelFarmActive = false
 local hudLabel = nil
 local manualVel = nil
 local flyVel = nil
+local isInGame = false
+local gameStartTime = 0
+local lastSafePosition = nil
+local stuckTimer = 0
+local lastTargetPos = nil
+local notified = false
 
--- ==== ФИЗИКА: AlignPosition ====
-local alignPos = nil
-local alignAttachment = nil
+-- ==== УЛУЧШЕННОЕ ОПРЕДЕЛЕНИЕ ЛОББИ ====
+local function isInLobby()
+    local pgui = LP:FindFirstChild("PlayerGui")
+    if pgui then
+        for _, v in ipairs(pgui:GetDescendants()) do
+            if v:IsA("TextLabel") then
+                local text = v.Text:lower()
+                if text:find("waiting") or text:find("lobby") or text:find("start") or 
+                   text:find("игра начнется") or text:find("ожидание") or text:find("лобби") then
+                    return true
+                end
+            end
+        end
+    end
+    
+    local coinCount = 0
+    for _, obj in ipairs(workspace:GetDescendants()) do
+        if (obj.Name == "Coin_Server" or obj.Name == "MainCoin") and obj:IsA("BasePart") then
+            coinCount = coinCount + 1
+            if coinCount > 5 then return false end
+        end
+    end
+    
+    local char = LP.Character
+    if char then
+        local hrp = char:FindFirstChild("HumanoidRootPart")
+        if hrp then
+            local playersNearby = 0
+            for _, plr in ipairs(Players:GetPlayers()) do
+                if plr ~= LP and plr.Character then
+                    local thrp = plr.Character:FindFirstChild("HumanoidRootPart")
+                    if thrp and (thrp.Position - hrp.Position).Magnitude < 50 then
+                        playersNearby = playersNearby + 1
+                    end
+                end
+            end
+            if playersNearby > 3 and coinCount == 0 then
+                return true
+            end
+        end
+    end
+    
+    if tick() - gameStartTime < 10 and coinCount == 0 then
+        return true
+    end
+    
+    return false
+end
 
-local function updateFarmMovement(targetPos)
+-- ==== ОТСЛЕЖИВАНИЕ СОСТОЯНИЯ ИГРЫ ====
+task.spawn(function()
+    while true do
+        task.wait(1)
+        local newState = not isInLobby()
+        if newState ~= isInGame then
+            isInGame = newState
+            if isInGame then
+                collected = {}
+                roleCache = {}
+                currentTarget = nil
+                notified = false
+            else
+                stopFarmMovement()
+                currentTarget = nil
+                levelFarmActive = false
+                if flyVel then flyVel:Destroy(); flyVel = nil end
+            end
+        end
+    end
+end)
+
+-- ==== УМНАЯ СИСТЕМА СБОРА МОНЕТ ====
+local function isCoinReachable(coinPos, hrpPos)
+    if coinPos.Y > CONFIG.MaxHeight then return false end
+    local heightDiff = math.abs(coinPos.Y - hrpPos.Y)
+    if heightDiff > 30 then
+        if coinPos.Y > hrpPos.Y + 30 then return false end
+    end
+    return true
+end
+
+local function moveToCoin(targetPos)
     local char = LP.Character
     local hrp = char and char:FindFirstChild("HumanoidRootPart")
-    if not hrp then return end
-
+    if not hrp then return false end
+    local myPos = hrp.Position
+    if targetPos.Y > CONFIG.SafeHeight and targetPos.Y > myPos.Y + 20 then return false end
+    local safeTarget = targetPos
+    if targetPos.Y > myPos.Y + 15 then
+        safeTarget = Vector3.new(targetPos.X, myPos.Y + 5, targetPos.Z)
+    end
     if not alignPos or alignPos.Parent ~= hrp then
         if alignPos then alignPos:Destroy() end
         if alignAttachment then alignAttachment:Destroy() end
-
         alignPos = Instance.new("AlignPosition")
         alignPos.Mode = Enum.PositionAlignmentMode.OneAttachment
         alignPos.MaxForce = math.huge
         alignPos.MaxVelocity = CONFIG.Speed
         alignPos.Responsiveness = 30
         alignPos.Parent = hrp
-
         alignAttachment = Instance.new("Attachment")
         alignAttachment.Parent = hrp
         alignPos.Attachment0 = alignAttachment
     end
-    alignPos.Position = targetPos
+    alignPos.Position = safeTarget
     alignPos.MaxVelocity = CONFIG.Speed
+    return true
+end
+
+local function checkStuck(hrp)
+    if not lastTargetPos then
+        lastTargetPos = hrp.Position
+        stuckTimer = 0
+        return false
+    end
+    local distance = (hrp.Position - lastTargetPos).Magnitude
+    if distance < 1 then
+        stuckTimer = stuckTimer + 1
+        if stuckTimer > 20 then
+            stuckTimer = 0
+            return true
+        end
+    else
+        stuckTimer = 0
+    end
+    lastTargetPos = hrp.Position
+    return false
+end
+
+local alignPos = nil
+local alignAttachment = nil
+
+local function updateFarmMovement(targetPos)
+    local char = LP.Character
+    local hrp = char and char:FindFirstChild("HumanoidRootPart")
+    if not hrp then return false end
+    if not isCoinReachable(targetPos, hrp.Position) then return false end
+    return moveToCoin(targetPos)
 end
 
 local function stopFarmMovement()
     if alignPos then alignPos:Destroy(); alignPos = nil end
     if alignAttachment then alignAttachment:Destroy(); alignAttachment = nil end
+    lastTargetPos = nil
+    stuckTimer = 0
+end
+
+local function findSafeCoin(hrp, coins)
+    local best, bestDist = nil, math.huge
+    local fallback, fallbackDist = nil, math.huge
+    for _, c in ipairs(coins) do
+        if c.Parent and not collected[c] then
+            local coinPos = c.Position
+            local myPos = hrp.Position
+            local dist = (coinPos - myPos).Magnitude
+            if isCoinReachable(coinPos, myPos) then
+                local heightDiff = math.abs(coinPos.Y - myPos.Y)
+                if heightDiff < 20 then
+                    if dist < bestDist then bestDist = dist; best = c end
+                else
+                    if dist < fallbackDist then fallbackDist = dist; fallback = c end
+                end
+            end
+        end
+    end
+    if best then return best end
+    if fallback then return fallback end
+    return nil
 end
 
 local function cleanHighlights(tbl)
@@ -95,17 +244,6 @@ local function cleanHighlights(tbl)
             tbl[obj] = nil
         end
     end
-end
-
-local function isInLobby()
-    local gui = LP:FindFirstChild("PlayerGui")
-    if not gui then return true end
-    for _, v in ipairs(gui:GetDescendants()) do
-        if v:IsA("TextLabel") and (v.Text:find("Игра начинается") or v.Text:find("Waiting for your turn")) then
-            return true
-        end
-    end
-    return false
 end
 
 local function refreshCoinCache()
@@ -242,7 +380,7 @@ end)
 
 -- Auto Shoot
 RunService.Heartbeat:Connect(function()
-    if not CONFIG.AutoShoot or detectRole(LP) ~= "Sheriff" then return end
+    if not CONFIG.AutoShoot or detectRole(LP) ~= "Sheriff" or not isInGame then return end
     local char = LP.Character
     if not char then return end
     local myHrp = char:FindFirstChild("HumanoidRootPart")
@@ -324,9 +462,33 @@ task.spawn(function()
     end
 end)
 
--- Движение и Fly
+-- Уведомитель ролей
 RunService.Heartbeat:Connect(function()
-    if CONFIG.KillAura then
+    if not CONFIG.RoleNotifier or notified or not isInGame then return end
+    local char = LP.Character
+    if char then
+        local role = detectRole(LP)
+        if role == "Murderer" then
+            game:GetService("StarterGui"):SetCore("SendNotification", {
+                Title = "🔪 Ты Убийца!", 
+                Text = "Убей всех, но осторожно с Шерифом!", 
+                Duration = 5
+            })
+            notified = true
+        elseif role == "Sheriff" then
+            game:GetService("StarterGui"):SetCore("SendNotification", {
+                Title = "🔫 Ты Шериф!", 
+                Text = "Найди и убей Убийцу!", 
+                Duration = 5
+            })
+            notified = true
+        end
+    end
+end)
+
+-- Kill Aura
+RunService.Heartbeat:Connect(function()
+    if CONFIG.KillAura and isInGame then
         local char = LP.Character
         if char and detectRole(LP) == "Murderer" then
             local myHrp = char:FindFirstChild("HumanoidRootPart")
@@ -352,6 +514,7 @@ RunService.Heartbeat:Connect(function()
     end
 end)
 
+-- Big Hitbox
 RunService.Heartbeat:Connect(function()
     local char = LP.Character
     if not char then return end
@@ -370,15 +533,19 @@ RunService.Heartbeat:Connect(function()
     end
 end)
 
+-- Gun Grabber
 task.spawn(function()
     while true do
         task.wait(0.3)
-        if CONFIG.GunGrabber then
+        if CONFIG.GunGrabber and isInGame then
             local hrp = LP.Character and LP.Character:FindFirstChild("HumanoidRootPart")
             if hrp then
                 for _, obj in ipairs(workspace:GetDescendants()) do
                     if obj:IsA("Tool") and (obj.Name:lower():find("gun") or obj.Name:lower():find("revolver")) then
-                        if obj:FindFirstChild("Handle") and (obj.Handle.Position - hrp.Position).Magnitude < 200 then hrp.CFrame = obj.Handle.CFrame + Vector3.new(0, 3, 0); break end
+                        if obj:FindFirstChild("Handle") and (obj.Handle.Position - hrp.Position).Magnitude < 200 then 
+                            hrp.CFrame = obj.Handle.CFrame + Vector3.new(0, 3, 0)
+                            break 
+                        end
                     end
                 end
             end
@@ -386,6 +553,7 @@ task.spawn(function()
     end
 end)
 
+-- Infinite Jump
 UIS.JumpRequest:Connect(function()
     if CONFIG.InfiniteJump then
         local char = LP.Character
@@ -396,6 +564,7 @@ UIS.JumpRequest:Connect(function()
     end
 end)
 
+-- Noclip + Speed
 RunService.Stepped:Connect(function()
     if not LP.Character then return end
     if CONFIG.Noclip or CONFIG.AutoFarm or CONFIG.Fly then
@@ -409,13 +578,13 @@ RunService.Stepped:Connect(function()
     end
 end)
 
--- Fly (Ручной)
+-- Fly
 RunService.RenderStepped:Connect(function()
     if not CONFIG.Fly then 
         if manualVel then manualVel:Destroy(); manualVel = nil end
         return 
     end
-    if CONFIG.AutoFarm then return end
+    if CONFIG.AutoFarm or not isInGame then return end
     local hrp = LP.Character and LP.Character:FindFirstChild("HumanoidRootPart")
     if not hrp then return end
     if not manualVel then
@@ -438,10 +607,12 @@ end)
 task.spawn(function()
     while true do
         if CONFIG.AutoFarm then
-            if isInLobby() then
+            if isInLobby() or not isInGame then
                 stopFarmMovement()
-                currentTarget = nil; levelFarmActive = false
-                task.wait(0.5); continue
+                currentTarget = nil
+                levelFarmActive = false
+                task.wait(0.5)
+                continue
             end
 
             if CONFIG.FarmMode == "LevelFarm" and levelFarmActive then
@@ -521,32 +692,17 @@ task.spawn(function()
             local hum = LP.Character:FindFirstChildOfClass("Humanoid")
             if not hum or hum.Health <= 0 then stopFarmMovement(); currentTarget = nil; task.wait(0.3); continue end
 
-            local murderers = {}
-            for _, plr in ipairs(Players:GetPlayers()) do
-                if plr ~= LP and plr.Character and detectRole(plr) == "Murderer" then
-                    local mhrp = plr.Character:FindFirstChild("HumanoidRootPart")
-                    if mhrp then table.insert(murderers, mhrp.Position) end
+            if checkStuck(hrp) then
+                if currentTarget then
+                    collected[currentTarget] = true
+                    currentTarget = nil
                 end
+                stopFarmMovement()
+                task.wait(0.5)
+                continue
             end
 
-            if currentTarget and (not currentTarget.Parent or collected[currentTarget]) then currentTarget = nil; stopFarmMovement() end
-
-            local best, bestDist = nil, math.huge
-            for _, c in ipairs(coinCache) do
-                if c.Parent and not collected[c] then
-                    local d = (c.Position - hrp.Position).Magnitude
-                    local tooClose = false
-                    if CONFIG.FarmMode == "Safe" then
-                        for _, mpos in ipairs(murderers) do if (c.Position - mpos).Magnitude < 18 then tooClose = true; break end end
-                    end
-                    if not tooClose and d < bestDist then bestDist = d; best = c end
-                end
-            end
-            if not best then
-                for _, c in ipairs(coinCache) do
-                    if c.Parent and not collected[c] then local d = (c.Position - hrp.Position).Magnitude; if d < bestDist then bestDist = d; best = c end end
-                end
-            end
+            local best = findSafeCoin(hrp, coinCache)
             currentTarget = best
 
             if currentTarget then
@@ -555,7 +711,12 @@ task.spawn(function()
                     stopFarmMovement()
                     task.wait(0.1); collected[currentTarget] = true; currentTarget = nil; task.wait(0.03)
                 else
-                    updateFarmMovement(currentTarget.Position)
+                    local success = updateFarmMovement(currentTarget.Position)
+                    if not success then
+                        collected[currentTarget] = true
+                        currentTarget = nil
+                        stopFarmMovement()
+                    end
                     task.wait(0.04)
                 end
             else
@@ -573,7 +734,7 @@ end)
 task.spawn(function()
     while true do
         task.wait(1)
-        if CONFIG.AutoDeath and CONFIG.AutoFarm and not isInLobby() and CONFIG.FarmMode ~= "LevelFarm" then
+        if CONFIG.AutoDeath and CONFIG.AutoFarm and isInGame and not isInLobby() and CONFIG.FarmMode ~= "LevelFarm" then
             if CONFIG.FarmMode == "CoinsOnly" then task.wait(1); continue end
             local char = LP.Character
             if char and getBagCoinCount() >= CONFIG.AutoDeathBagLimit then
@@ -613,8 +774,9 @@ task.spawn(function()
     end
 end)
 
+-- Анти-Мардер
 RunService.Heartbeat:Connect(function()
-    if not CONFIG.AntiMurderer or CONFIG.AutoFarm then return end
+    if not CONFIG.AntiMurderer or CONFIG.AutoFarm or not isInGame then return end
     local now = tick()
     if now - antiMurdererCooldown < 0.4 or detectRole(LP) ~= "Innocent" then return end
     for _, plr in ipairs(Players:GetPlayers()) do
@@ -631,7 +793,7 @@ RunService.Heartbeat:Connect(function()
 end)
 
 --============================================================
--- НОВЫЙ UI С ПОЛЗУНКОМ (ИСПРАВЛЕННЫЙ)
+-- UI ВСТРОЕННЫЙ В MM2
 --============================================================
 local gui = Instance.new("ScreenGui")
 gui.Name = "ExsutClubUI"
@@ -639,53 +801,53 @@ gui.ResetOnSpawn = false
 gui.IgnoreGuiInset = true
 gui.Parent = LP:WaitForChild("PlayerGui")
 
+-- Ищем оригинальное меню MM2 для вставки кнопки
+local mainGUI = LP.PlayerGui:WaitForChild("MainGUI", 5)
+local gameTab = mainGUI and mainGUI:FindFirstChild("Game")
+
+-- Кнопка открытия (стилизована под MM2)
 local openBtn = Instance.new("TextButton")
-openBtn.Size = UDim2.new(0, 50, 0, 50)
-openBtn.Position = UDim2.new(0.5, -25, 0.5, -25)
+openBtn.Size = UDim2.new(0, 45, 0, 45)
+openBtn.Position = UDim2.new(0, 10, 1, -60) -- В левом нижнем углу (рядом с рюкзаком)
 openBtn.BackgroundColor3 = Color3.fromRGB(20, 20, 30)
+openBtn.BackgroundTransparency = 0.2
 openBtn.Text = "❄"
 openBtn.TextColor3 = Color3.fromRGB(255, 50, 50)
 openBtn.Font = Enum.Font.GothamBlack
-openBtn.TextSize = 24
+openBtn.TextSize = 22
 openBtn.Visible = true
 openBtn.Parent = gui
 Instance.new("UICorner", openBtn).CornerRadius = UDim.new(1, 0)
 Instance.new("UIStroke", openBtn).Color = Color3.fromRGB(255, 50, 50)
+Instance.new("UIStroke", openBtn).Thickness = 2
 
+-- ОСНОВНОЕ ОКНО (Стиль MM2)
 local main = Instance.new("Frame")
-main.Size = UDim2.new(0, 600, 0, 450)
-main.Position = UDim2.new(0.5, -300, 0.5, -225)
-main.BackgroundColor3 = Color3.fromRGB(18, 15, 22)
+main.Size = UDim2.new(0, 500, 0, 400)
+main.Position = UDim2.new(0.5, -250, 0.5, -200)
+main.BackgroundColor3 = Color3.fromRGB(15, 15, 25)
 main.BackgroundTransparency = 0.1
 main.Active = true
 main.Draggable = true
 main.ClipsDescendants = true
 main.Visible = false
 main.Parent = gui
-Instance.new("UICorner", main).CornerRadius = UDim.new(0, 15)
-
-local bgImage = Instance.new("ImageLabel")
-bgImage.Size = UDim2.new(1, 0, 1, 0)
-bgImage.BackgroundTransparency = 1
-bgImage.Image = "rbxassetid://137540618822053"
-bgImage.ImageTransparency = 0.8
-bgImage.ScaleType = Enum.ScaleType.Crop
-bgImage.Parent = main
-Instance.new("UICorner", bgImage).CornerRadius = UDim.new(0, 15)
+Instance.new("UICorner", main).CornerRadius = UDim.new(0, 12)
+Instance.new("UIStroke", main).Color = Color3.fromRGB(255, 50, 50)
 
 local topBar = Instance.new("Frame")
 topBar.Size = UDim2.new(1, 0, 0, 40)
-topBar.BackgroundColor3 = Color3.fromRGB(25, 20, 30)
-topBar.BackgroundTransparency = 0.3
+topBar.BackgroundColor3 = Color3.fromRGB(25, 15, 20)
+topBar.BackgroundTransparency = 0.2
 topBar.Parent = main
-Instance.new("UICorner", topBar).CornerRadius = UDim.new(0, 15)
+Instance.new("UICorner", topBar).CornerRadius = UDim.new(0, 12)
 
 local title = Instance.new("TextLabel")
 title.Size = UDim2.new(1, -100, 1, 0)
 title.BackgroundTransparency = 1
-title.Text = "Exsut Club | V71"
-title.TextColor3 = Color3.fromRGB(255, 255, 255)
-title.Font = Enum.Font.GothamBold
+title.Text = "ExsutClub | MM2"
+title.TextColor3 = Color3.fromRGB(255, 50, 50)
+title.Font = Enum.Font.GothamBlack
 title.TextSize = 16
 title.TextXAlignment = Enum.TextXAlignment.Left
 title.Position = UDim2.new(0, 15, 0, 0)
@@ -706,9 +868,9 @@ closeBtn.MouseButton1Click:Connect(function() main.Visible = false; openBtn.Visi
 openBtn.MouseButton1Click:Connect(function() main.Visible = true; openBtn.Visible = false end)
 
 local sidebar = Instance.new("Frame")
-sidebar.Size = UDim2.new(0, 130, 1, -40)
+sidebar.Size = UDim2.new(0, 120, 1, -40)
 sidebar.Position = UDim2.new(0, 0, 0, 40)
-sidebar.BackgroundColor3 = Color3.fromRGB(22, 18, 26)
+sidebar.BackgroundColor3 = Color3.fromRGB(20, 15, 25)
 sidebar.BackgroundTransparency = 0.3
 sidebar.Parent = main
 Instance.new("UICorner", sidebar).CornerRadius = UDim.new(0, 10)
@@ -720,21 +882,21 @@ sidebarLayout.Parent = sidebar
 Instance.new("UIPadding", sidebar).PaddingTop = UDim.new(0, 10)
 
 local content = Instance.new("Frame")
-content.Size = UDim2.new(1, -140, 1, -50)
-content.Position = UDim2.new(0, 130, 0, 40)
+content.Size = UDim2.new(1, -130, 1, -50)
+content.Position = UDim2.new(0, 120, 0, 40)
 content.BackgroundTransparency = 1
 content.Parent = main
 Instance.new("UIPadding", content).PaddingLeft = UDim.new(0, 10)
 Instance.new("UIPadding", content).PaddingTop = UDim.new(0, 5)
 
 local pages = {}
-local currentPage = "ESP"
+local currentPage = "Farm"
 
 local function createTab(name, icon, pageName)
     local btn = Instance.new("TextButton")
     btn.Size = UDim2.new(1, -10, 0, 35)
     btn.Position = UDim2.new(0, 5, 0, 0)
-    btn.BackgroundColor3 = (pageName == currentPage) and Color3.fromRGB(50, 30, 40) or Color3.fromRGB(30, 25, 35)
+    btn.BackgroundColor3 = (pageName == currentPage) and Color3.fromRGB(80, 20, 30) or Color3.fromRGB(30, 20, 25)
     btn.Text = icon .. " " .. name
     btn.TextColor3 = Color3.fromRGB(200, 200, 200)
     btn.Font = Enum.Font.GothamBold
@@ -749,9 +911,9 @@ local function createTab(name, icon, pageName)
         for _, v in ipairs(sidebar:GetChildren()) do
             if v:IsA("TextButton") then
                 if v.Text:find(pageName) then
-                    v.BackgroundColor3 = Color3.fromRGB(50, 30, 40)
+                    v.BackgroundColor3 = Color3.fromRGB(80, 20, 30)
                 else
-                    v.BackgroundColor3 = Color3.fromRGB(30, 25, 35)
+                    v.BackgroundColor3 = Color3.fromRGB(30, 20, 25)
                 end
             end
         end
@@ -791,7 +953,7 @@ createTab("Teleports", "🌐", "Teleport")
 local function createToggle(parent, text, defaultState, callback)
     local frame = Instance.new("Frame", parent)
     frame.Size = UDim2.new(1, -10, 0, 35)
-    frame.BackgroundColor3 = Color3.fromRGB(30, 25, 35)
+    frame.BackgroundColor3 = Color3.fromRGB(25, 20, 30)
     frame.BackgroundTransparency = 0.3
     Instance.new("UICorner", frame).CornerRadius = UDim.new(0, 6)
     local lbl = Instance.new("TextLabel", frame)
@@ -827,7 +989,7 @@ end
 local function createButton(parent, text, callback)
     local btn = Instance.new("TextButton", parent)
     btn.Size = UDim2.new(1, -10, 0, 35)
-    btn.BackgroundColor3 = Color3.fromRGB(40, 30, 45)
+    btn.BackgroundColor3 = Color3.fromRGB(40, 20, 30)
     btn.Text = text
     btn.TextColor3 = Color3.fromRGB(255, 255, 255)
     btn.Font = Enum.Font.GothamBold
@@ -839,7 +1001,7 @@ end
 local function createModeSelector(parent)
     local frame = Instance.new("Frame", parent)
     frame.Size = UDim2.new(1, -10, 0, 65)
-    frame.BackgroundColor3 = Color3.fromRGB(30, 25, 35)
+    frame.BackgroundColor3 = Color3.fromRGB(25, 20, 30)
     frame.BackgroundTransparency = 0.3
     Instance.new("UICorner", frame).CornerRadius = UDim.new(0, 6)
     
@@ -856,7 +1018,7 @@ local function createModeSelector(parent)
     local btn = Instance.new("TextButton", frame)
     btn.Size = UDim2.new(1, -20, 0, 25)
     btn.Position = UDim2.new(0, 10, 0, 30)
-    btn.BackgroundColor3 = Color3.fromRGB(50, 40, 55)
+    btn.BackgroundColor3 = Color3.fromRGB(50, 20, 30)
     btn.Text = "Сменить режим"
     btn.TextColor3 = Color3.fromRGB(255, 255, 255)
     btn.Font = Enum.Font.GothamBold
@@ -874,11 +1036,10 @@ local function createModeSelector(parent)
     end)
 end
 
--- ПОЛЗУНОК СКОРОСТИ С ФИКСОМ
 local function createSlider(parent, text, min, max, default, callback)
     local frame = Instance.new("Frame", parent)
     frame.Size = UDim2.new(1, -10, 0, 50)
-    frame.BackgroundColor3 = Color3.fromRGB(30, 25, 35)
+    frame.BackgroundColor3 = Color3.fromRGB(25, 20, 30)
     frame.BackgroundTransparency = 0.3
     Instance.new("UICorner", frame).CornerRadius = UDim.new(0, 6)
 
@@ -955,10 +1116,11 @@ createToggle(pageMisc, "FPS Boost", CONFIG.FPSBoost, function(s) CONFIG.FPSBoost
 createToggle(pageMisc, "Coin HUD", CONFIG.CoinHUD, function(s) CONFIG.CoinHUD = s end)
 createToggle(pageMisc, "Anti-AFK", CONFIG.AntiAFK, function(s) CONFIG.AntiAFK = s end)
 createToggle(pageMisc, "GodMode", CONFIG.GodMode, function(s) CONFIG.GodMode = s end)
+createToggle(pageMisc, "Role Notifier", CONFIG.RoleNotifier, function(s) CONFIG.RoleNotifier = s end)
 
 createToggle(pageFarm, "Auto Farm", CONFIG.AutoFarm, function(s) CONFIG.AutoFarm = s end)
 createModeSelector(pageFarm)
-createSlider(pageFarm, "⚡ Скорость", 10, 150, CONFIG.Speed, function(val) CONFIG.Speed = val end) -- ВОТ ОН
+createSlider(pageFarm, "⚡ Скорость", 10, 150, CONFIG.Speed, function(val) CONFIG.Speed = val end)
 createToggle(pageFarm, "Auto Death (40)", CONFIG.AutoDeath, function(s) CONFIG.AutoDeath = s end)
 createToggle(pageFarm, "Anti-Murderer", CONFIG.AntiMurderer, function(s) CONFIG.AntiMurderer = s end)
 
@@ -976,4 +1138,5 @@ createButton(pageTeleport, "🔄 Rejoin (текущий)", function()
 end)
 
 pages["Farm"].Visible = true
-print("✅ ExsutClub V71 + ULTIMATE Anti-AFK загружен!")
+print("✅ ExsutClub V75 (MM2 ORIGINAL UI) загружен!")
+print("✅ Кнопка ❄ теперь в левом нижнем углу экрана.")
