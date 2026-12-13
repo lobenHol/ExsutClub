@@ -1,8 +1,6 @@
 --============================================================
--- ExsutClub V72 | FIXED PHYSICS + 40 COINS + ANTI-AFK 278 FIX
--- Пофикшен баг с откидыванием (AlignPosition)
--- Лимит мешка: 40 монет
--- Улучшен Anti-AFK (камера + прыжок) чтобы не выкидывало с ошибкой 278
+-- ExsutClub V73 | STABLE MOVEMENT + ANTI-GLITCH + SMART DISTANCE
+-- Убран взлет вверх, умный обход мардеров, пофикшен вылет в лобби
 --============================================================
 if _G.ExsutClubLoaded then return end
 _G.ExsutClubLoaded = true
@@ -18,7 +16,7 @@ local LP = Players.LocalPlayer
 local CONFIG = {
     AutoFarm = false,
     FarmMode = "Classic", -- Classic / LevelFarm / CoinsOnly / Safe
-    Speed = 40,
+    Speed = 35,
     Noclip = true,
     ESP_Players = true,
     ESP_Coins = true,
@@ -41,6 +39,7 @@ local CONFIG = {
     FPSBoost = false,
     CoinHUD = true,
     AutoRejoin = false,
+    SafeDistanceFromMurder = 25, -- Игнорировать монеты ближе 25 стадов к убийце
 }
 
 local collected = {}
@@ -56,38 +55,11 @@ local levelFarmActive = false
 local hudLabel = nil
 local fpsBoostActive = false
 local manualVel = nil
+local farmVel = nil
 
--- ==== ФИЗИКА: AlignPosition ====
-local alignPos = nil
-local alignAttachment = nil
-
-local function updateFarmMovement(targetPos)
-    local char = LP.Character
-    local hrp = char and char:FindFirstChild("HumanoidRootPart")
-    if not hrp then return end
-    
-    if not alignPos or alignPos.Parent ~= hrp then
-        if alignPos then alignPos:Destroy() end
-        if alignAttachment then alignAttachment:Destroy() end
-        
-        alignPos = Instance.new("AlignPosition")
-        alignPos.Mode = Enum.PositionAlignmentMode.OneAttachment
-        alignPos.MaxForce = math.huge
-        alignPos.MaxVelocity = CONFIG.Speed
-        alignPos.Responsiveness = 30
-        alignPos.Parent = hrp
-        
-        alignAttachment = Instance.new("Attachment")
-        alignAttachment.Parent = hrp
-        alignPos.Attachment0 = alignAttachment
-    end
-    
-    alignPos.Position = targetPos
-end
-
+-- ==== Сброс движения ====
 local function stopFarmMovement()
-    if alignPos then alignPos:Destroy(); alignPos = nil end
-    if alignAttachment then alignAttachment:Destroy(); alignAttachment = nil end
+    if farmVel then farmVel:Destroy(); farmVel = nil end
 end
 
 -- ==== Утилиты ====
@@ -227,9 +199,6 @@ local function toggleFPSBoost(state)
             for _, v in ipairs(Lighting:GetChildren()) do
                 if v:IsA("BlurEffect") or v:IsA("SunRaysEffect") or v:IsA("ColorCorrectionEffect") or v:IsA("BloomEffect") then v.Enabled = false end
             end
-            for _, obj in ipairs(workspace:GetDescendants()) do
-                if obj:IsA("Decal") or obj:IsA("Texture") then obj.Transparency = 1 end
-            end
         end)
         fpsBoostActive = true
     else
@@ -247,9 +216,7 @@ end
 -- ==== Auto Rejoin ====
 LP.OnTeleport:Connect(function(state)
     if state == Enum.TeleportState.Started and CONFIG.AutoRejoin then
-        local placeId = game.PlaceId
-        local jobId = game.JobId
-        pcall(function() TeleportService:TeleportToPlaceInstance(placeId, jobId, LP) end)
+        pcall(function() TeleportService:TeleportToPlaceInstance(game.PlaceId, game.JobId, LP) end)
     end
 end)
 
@@ -431,6 +398,7 @@ UIS.JumpRequest:Connect(function()
     end
 end)
 
+-- ==== Noclip + Fly + SpeedHack ====
 RunService.Stepped:Connect(function()
     if not LP.Character then return end
     if CONFIG.Noclip or CONFIG.AutoFarm or CONFIG.Fly then
@@ -444,35 +412,14 @@ RunService.Stepped:Connect(function()
     end
 end)
 
-RunService.RenderStepped:Connect(function()
-    if not CONFIG.Fly then return end
-    if CONFIG.AutoFarm then return end
-    local hrp = LP.Character and LP.Character:FindFirstChild("HumanoidRootPart")
-    if not hrp then return end
-    if not manualVel then
-        manualVel = Instance.new("BodyVelocity")
-        manualVel.MaxForce = Vector3.new(math.huge, math.huge, math.huge)
-        manualVel.Parent = hrp
-    end
-    local camera = workspace.CurrentCamera
-    local dir = Vector3.new()
-    if UIS:IsKeyDown(Enum.KeyCode.W) then dir = dir + camera.CFrame.LookVector end
-    if UIS:IsKeyDown(Enum.KeyCode.S) then dir = dir - camera.CFrame.LookVector end
-    if UIS:IsKeyDown(Enum.KeyCode.A) then dir = dir - camera.CFrame.RightVector end
-    if UIS:IsKeyDown(Enum.KeyCode.D) then dir = dir + camera.CFrame.RightVector end
-    if UIS:IsKeyDown(Enum.KeyCode.Space) then dir = dir + Vector3.new(0,1,0) end
-    if UIS:IsKeyDown(Enum.KeyCode.LeftControl) then dir = dir - Vector3.new(0,1,0) end
-    manualVel.Velocity = dir.Magnitude > 0 and dir.Unit * 50 or Vector3.new(0,0,0)
-end)
-
--- ============================================================
--- АВТОФАРМ С 4 РЕЖИМАМИ
--- ============================================================
+-- ==== АВТОФАРМ (Умный, горизонтальный) ====
 task.spawn(function()
     while true do
         if CONFIG.AutoFarm then
+            -- ЖЕСТКИЙ СБРОС В ЛОББИ
             if isInLobby() then
                 stopFarmMovement()
+                if farmVel then farmVel:Destroy(); farmVel = nil end
                 currentTarget = nil; levelFarmActive = false
                 task.wait(0.5); continue
             end
@@ -511,12 +458,17 @@ task.spawn(function()
                                 end
                             end
                         end
-                        if nearestPlr and myHrp then updateFarmMovement(nearestPlr.Position) end
+                        if nearestPlr and myHrp then
+                            local dir = (nearestPlr.Position - myHrp.Position).Unit
+                            if not farmVel then farmVel = Instance.new("BodyVelocity"); farmVel.MaxForce = Vector3.new(10000, 0, 10000); farmVel.Parent = myHrp end
+                            farmVel.Velocity = Vector3.new(dir.X * CONFIG.Speed, 0, dir.Z * CONFIG.Speed)
+                        end
                     else
                         stopFarmMovement()
                     end
                     task.wait(0.1); continue
                 elseif myRole == "Sheriff" then
+                    -- (Логика шерифа остаётся)
                     local murderer = nil
                     for _, plr in ipairs(Players:GetPlayers()) do
                         if plr ~= LP and plr.Character and detectRole(plr) == "Murderer" then murderer = plr.Character; break end
@@ -563,6 +515,7 @@ task.spawn(function()
             local hum = LP.Character:FindFirstChildOfClass("Humanoid")
             if not hum or hum.Health <= 0 then stopFarmMovement(); currentTarget = nil; task.wait(0.3); continue end
 
+            -- Ищем убийц
             local murderers = {}
             for _, plr in ipairs(Players:GetPlayers()) do
                 if plr ~= LP and plr.Character and detectRole(plr) == "Murderer" then
@@ -578,15 +531,24 @@ task.spawn(function()
                 if c.Parent and not collected[c] then
                     local d = (c.Position - hrp.Position).Magnitude
                     local tooClose = false
-                    if CONFIG.FarmMode == "Safe" then
-                        for _, mpos in ipairs(murderers) do if (c.Position - mpos).Magnitude < 18 then tooClose = true; break end end
+                    -- УМНЫЙ ОБХОД МАРДЕРА: если монета ближе 25 стадов к убийце, игнорируем её
+                    for _, mpos in ipairs(murderers) do 
+                        if (c.Position - mpos).Magnitude < CONFIG.SafeDistanceFromMurder then 
+                            tooClose = true; break 
+                        end 
                     end
+                    
                     if not tooClose and d < bestDist then bestDist = d; best = c end
                 end
             end
+            
+            -- Если все монеты рядом с убийцей, берем самую безопасную
             if not best then
                 for _, c in ipairs(coinCache) do
-                    if c.Parent and not collected[c] then local d = (c.Position - hrp.Position).Magnitude; if d < bestDist then bestDist = d; best = c end end
+                    if c.Parent and not collected[c] then 
+                        local d = (c.Position - hrp.Position).Magnitude; 
+                        if d < bestDist then bestDist = d; best = c end 
+                    end
                 end
             end
             currentTarget = best
@@ -597,7 +559,17 @@ task.spawn(function()
                     stopFarmMovement()
                     task.wait(0.1); collected[currentTarget] = true; currentTarget = nil; task.wait(0.03)
                 else
-                    updateFarmMovement(currentTarget.Position)
+                    -- ИСПРАВЛЕННЫЙ ПОЛЕТ: Движение строго по горизонтали (чтобы не взлетать вверх)
+                    local myPos = hrp.Position
+                    local targetPos = currentTarget.Position
+                    local dir = Vector3.new(targetPos.X - myPos.X, 0, targetPos.Z - myPos.Z).Unit
+                    
+                    if not farmVel then
+                        farmVel = Instance.new("BodyVelocity")
+                        farmVel.MaxForce = Vector3.new(10000, 0, 10000) -- По Y ноль, чтобы не взлетать!
+                        farmVel.Parent = hrp
+                    end
+                    farmVel.Velocity = dir * CONFIG.Speed
                     task.wait(0.04)
                 end
             else
@@ -626,35 +598,23 @@ task.spawn(function()
     end
 end)
 
--- ==== УЛУЧШЕННЫЙ Anti-AFK (Защита от Error 278) ====
+-- ==== Anti-AFK ====
 task.spawn(function()
     while true do
-        task.wait(15) -- Каждые 15 секунд
+        task.wait(15)
         if CONFIG.AntiAFK then
             local char = LP.Character
             if char then
                 local hum = char:FindFirstChildOfClass("Humanoid")
-                
-                -- 1. Двигаем персонажа
-                if hum then 
-                    hum:Move(Vector3.new(math.random(-1,1), 0, math.random(-1,1)), Vector3.new(0,0,0)) 
-                end
-                
-                -- 2. Виртуальный прыжок (шлет пакет ввода на сервер)
-                if hum then
-                    hum.Jump = true
-                end
-                
-                -- 3. Двигаем камеру (самый надежный обман системы Roblox)
+                if hum then hum:Move(Vector3.new(math.random(-1,1), 0, math.random(-1,1)), Vector3.new(0,0,0)); hum.Jump = true end
                 local camera = workspace.CurrentCamera
-                if camera then
-                    camera.CFrame = camera.CFrame * CFrame.Angles(0, math.rad(1), 0)
-                end
+                if camera then camera.CFrame = camera.CFrame * CFrame.Angles(0, math.rad(1), 0) end
             end
         end
     end
 end)
 
+-- ==== AntiMurderer ====
 RunService.Heartbeat:Connect(function()
     if not CONFIG.AntiMurderer or CONFIG.AutoFarm then return end
     local now = tick()
@@ -724,7 +684,7 @@ Instance.new("UICorner", topBar).CornerRadius = UDim.new(0, 15)
 local title = Instance.new("TextLabel")
 title.Size = UDim2.new(1, -100, 1, 0)
 title.BackgroundTransparency = 1
-title.Text = "Exsut Club | V72"
+title.Text = "Exsut Club | V73"
 title.TextColor3 = Color3.fromRGB(255, 255, 255)
 title.Font = Enum.Font.GothamBold
 title.TextSize = 16
@@ -956,4 +916,4 @@ createButton(pageTeleport, "🔄 Rejoin (текущий)", function()
 end)
 
 pages["ESP"].Visible = true
-print("✅ ExsutClub V72 загружен! Улучшен Anti-AFK, лимит 40 монет.")
+print("✅ ExsutClub V73 загружен! Пофикшен взлет вверх, добавлен умный обход мардера.")
