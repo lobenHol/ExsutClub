@@ -1,6 +1,5 @@
 --============================================================
--- ExsutClub V73 | STABLE MOVEMENT + ANTI-GLITCH + SMART DISTANCE
--- Убран взлет вверх, умный обход мардеров, пофикшен вылет в лобби
+-- ExsutClub V75 | SPEED SLIDER + NOCLIP + NO UPSIDE GLITCH
 --============================================================
 if _G.ExsutClubLoaded then return end
 _G.ExsutClubLoaded = true
@@ -15,8 +14,8 @@ local LP = Players.LocalPlayer
 
 local CONFIG = {
     AutoFarm = false,
-    FarmMode = "Classic", -- Classic / LevelFarm / CoinsOnly / Safe
-    Speed = 35,
+    FarmMode = "Classic",
+    Speed = 50, -- Скорость по умолчанию
     Noclip = true,
     ESP_Players = true,
     ESP_Coins = true,
@@ -34,12 +33,12 @@ local CONFIG = {
     BigHitbox = false,
     GunGrabber = false,
     AutoDeath = true,
-    AutoDeathBagLimit = 40, -- ЛИМИТ 40
+    AutoDeathBagLimit = 40,
     LevelFarmKillRange = 25,
     FPSBoost = false,
     CoinHUD = true,
     AutoRejoin = false,
-    SafeDistanceFromMurder = 25, -- Игнорировать монеты ближе 25 стадов к убийце
+    SafeDistanceFromMurder = 25,
 }
 
 local collected = {}
@@ -55,14 +54,12 @@ local levelFarmActive = false
 local hudLabel = nil
 local fpsBoostActive = false
 local manualVel = nil
-local farmVel = nil
+local flyVel = nil
 
--- ==== Сброс движения ====
 local function stopFarmMovement()
-    if farmVel then farmVel:Destroy(); farmVel = nil end
+    if flyVel then flyVel:Destroy(); flyVel = nil end
 end
 
--- ==== Утилиты ====
 local function cleanHighlights(tbl)
     for obj, hl in pairs(tbl) do
         if not obj or not obj.Parent then
@@ -142,7 +139,6 @@ local function getBagCoinCount()
     return tonumber(coinsLabel.Text) or 0
 end
 
--- ==== Сброс ====
 LP.CharacterAdded:Connect(function(char)
     stopFarmMovement()
     if manualVel then manualVel:Destroy(); manualVel = nil end
@@ -150,7 +146,6 @@ LP.CharacterAdded:Connect(function(char)
     char:WaitForChild("HumanoidRootPart", 5)
 end)
 
--- ==== Coin HUD ====
 task.spawn(function()
     while true do
         task.wait(0.5)
@@ -189,7 +184,6 @@ task.spawn(function()
     end
 end)
 
--- ==== FPS Boost ====
 local function toggleFPSBoost(state)
     if state then
         pcall(function()
@@ -213,14 +207,12 @@ local function toggleFPSBoost(state)
     end
 end
 
--- ==== Auto Rejoin ====
 LP.OnTeleport:Connect(function(state)
     if state == Enum.TeleportState.Started and CONFIG.AutoRejoin then
         pcall(function() TeleportService:TeleportToPlaceInstance(game.PlaceId, game.JobId, LP) end)
     end
 end)
 
--- ==== Auto Shoot (Sheriff) ====
 RunService.Heartbeat:Connect(function()
     if not CONFIG.AutoShoot or detectRole(LP) ~= "Sheriff" then return end
     local char = LP.Character
@@ -262,7 +254,6 @@ RunService.Heartbeat:Connect(function()
     end
 end)
 
--- ==== ESP ====
 task.spawn(function()
     while true do
         task.wait(0.5)
@@ -326,7 +317,6 @@ task.spawn(function()
     end
 end)
 
--- ==== Остальная логика ====
 RunService.Heartbeat:Connect(function()
     if CONFIG.KillAura then
         local char = LP.Character
@@ -398,7 +388,6 @@ UIS.JumpRequest:Connect(function()
     end
 end)
 
--- ==== Noclip + Fly + SpeedHack ====
 RunService.Stepped:Connect(function()
     if not LP.Character then return end
     if CONFIG.Noclip or CONFIG.AutoFarm or CONFIG.Fly then
@@ -406,20 +395,34 @@ RunService.Stepped:Connect(function()
             if p:IsA("BasePart") then p.CanCollide = false end
         end
     end
-    if CONFIG.SpeedHack then
-        local hum = LP.Character:FindFirstChildOfClass("Humanoid")
-        if hum then hum.WalkSpeed = 50 end
-    end
 end)
 
--- ==== АВТОФАРМ (Умный, горизонтальный) ====
+RunService.RenderStepped:Connect(function()
+    if not CONFIG.Fly then return end
+    if CONFIG.AutoFarm then return end
+    local hrp = LP.Character and LP.Character:FindFirstChild("HumanoidRootPart")
+    if not hrp then return end
+    if not manualVel then
+        manualVel = Instance.new("BodyVelocity")
+        manualVel.MaxForce = Vector3.new(math.huge, math.huge, math.huge)
+        manualVel.Parent = hrp
+    end
+    local camera = workspace.CurrentCamera
+    local dir = Vector3.new()
+    if UIS:IsKeyDown(Enum.KeyCode.W) then dir = dir + camera.CFrame.LookVector end
+    if UIS:IsKeyDown(Enum.KeyCode.S) then dir = dir - camera.CFrame.LookVector end
+    if UIS:IsKeyDown(Enum.KeyCode.A) then dir = dir - camera.CFrame.RightVector end
+    if UIS:IsKeyDown(Enum.KeyCode.D) then dir = dir + camera.CFrame.RightVector end
+    if UIS:IsKeyDown(Enum.KeyCode.Space) then dir = dir + Vector3.new(0,1,0) end
+    if UIS:IsKeyDown(Enum.KeyCode.LeftControl) then dir = dir - Vector3.new(0,1,0) end
+    manualVel.Velocity = dir.Magnitude > 0 and dir.Unit * CONFIG.Speed or Vector3.new(0,0,0)
+end)
+
 task.spawn(function()
     while true do
         if CONFIG.AutoFarm then
-            -- ЖЕСТКИЙ СБРОС В ЛОББИ
             if isInLobby() then
                 stopFarmMovement()
-                if farmVel then farmVel:Destroy(); farmVel = nil end
                 currentTarget = nil; levelFarmActive = false
                 task.wait(0.5); continue
             end
@@ -460,15 +463,14 @@ task.spawn(function()
                         end
                         if nearestPlr and myHrp then
                             local dir = (nearestPlr.Position - myHrp.Position).Unit
-                            if not farmVel then farmVel = Instance.new("BodyVelocity"); farmVel.MaxForce = Vector3.new(10000, 0, 10000); farmVel.Parent = myHrp end
-                            farmVel.Velocity = Vector3.new(dir.X * CONFIG.Speed, 0, dir.Z * CONFIG.Speed)
+                            if not flyVel then flyVel = Instance.new("BodyVelocity"); flyVel.MaxForce = Vector3.new(10000, 0, 10000); flyVel.Parent = myHrp end
+                            flyVel.Velocity = Vector3.new(dir.X * CONFIG.Speed, 0, dir.Z * CONFIG.Speed)
                         end
                     else
                         stopFarmMovement()
                     end
                     task.wait(0.1); continue
                 elseif myRole == "Sheriff" then
-                    -- (Логика шерифа остаётся)
                     local murderer = nil
                     for _, plr in ipairs(Players:GetPlayers()) do
                         if plr ~= LP and plr.Character and detectRole(plr) == "Murderer" then murderer = plr.Character; break end
@@ -515,7 +517,6 @@ task.spawn(function()
             local hum = LP.Character:FindFirstChildOfClass("Humanoid")
             if not hum or hum.Health <= 0 then stopFarmMovement(); currentTarget = nil; task.wait(0.3); continue end
 
-            -- Ищем убийц
             local murderers = {}
             for _, plr in ipairs(Players:GetPlayers()) do
                 if plr ~= LP and plr.Character and detectRole(plr) == "Murderer" then
@@ -531,24 +532,15 @@ task.spawn(function()
                 if c.Parent and not collected[c] then
                     local d = (c.Position - hrp.Position).Magnitude
                     local tooClose = false
-                    -- УМНЫЙ ОБХОД МАРДЕРА: если монета ближе 25 стадов к убийце, игнорируем её
                     for _, mpos in ipairs(murderers) do 
-                        if (c.Position - mpos).Magnitude < CONFIG.SafeDistanceFromMurder then 
-                            tooClose = true; break 
-                        end 
+                        if (c.Position - mpos).Magnitude < CONFIG.SafeDistanceFromMurder then tooClose = true; break end 
                     end
-                    
                     if not tooClose and d < bestDist then bestDist = d; best = c end
                 end
             end
-            
-            -- Если все монеты рядом с убийцей, берем самую безопасную
             if not best then
                 for _, c in ipairs(coinCache) do
-                    if c.Parent and not collected[c] then 
-                        local d = (c.Position - hrp.Position).Magnitude; 
-                        if d < bestDist then bestDist = d; best = c end 
-                    end
+                    if c.Parent and not collected[c] then local d = (c.Position - hrp.Position).Magnitude; if d < bestDist then bestDist = d; best = c end end
                 end
             end
             currentTarget = best
@@ -559,17 +551,15 @@ task.spawn(function()
                     stopFarmMovement()
                     task.wait(0.1); collected[currentTarget] = true; currentTarget = nil; task.wait(0.03)
                 else
-                    -- ИСПРАВЛЕННЫЙ ПОЛЕТ: Движение строго по горизонтали (чтобы не взлетать вверх)
                     local myPos = hrp.Position
                     local targetPos = currentTarget.Position
                     local dir = Vector3.new(targetPos.X - myPos.X, 0, targetPos.Z - myPos.Z).Unit
-                    
-                    if not farmVel then
-                        farmVel = Instance.new("BodyVelocity")
-                        farmVel.MaxForce = Vector3.new(10000, 0, 10000) -- По Y ноль, чтобы не взлетать!
-                        farmVel.Parent = hrp
+                    if not flyVel then
+                        flyVel = Instance.new("BodyVelocity")
+                        flyVel.MaxForce = Vector3.new(10000, 0, 10000)
+                        flyVel.Parent = hrp
                     end
-                    farmVel.Velocity = dir * CONFIG.Speed
+                    flyVel.Velocity = dir * CONFIG.Speed
                     task.wait(0.04)
                 end
             else
@@ -583,7 +573,6 @@ task.spawn(function()
     end
 end)
 
--- Автосмерть (40 монет)
 task.spawn(function()
     while true do
         task.wait(1)
@@ -598,7 +587,6 @@ task.spawn(function()
     end
 end)
 
--- ==== Anti-AFK ====
 task.spawn(function()
     while true do
         task.wait(15)
@@ -614,7 +602,6 @@ task.spawn(function()
     end
 end)
 
--- ==== AntiMurderer ====
 RunService.Heartbeat:Connect(function()
     if not CONFIG.AntiMurderer or CONFIG.AutoFarm then return end
     local now = tick()
@@ -633,7 +620,7 @@ RunService.Heartbeat:Connect(function()
 end)
 
 --============================================================
--- НОВЫЙ UI
+-- UI
 --============================================================
 local gui = Instance.new("ScreenGui")
 gui.Name = "ExsutClubUI"
@@ -684,7 +671,7 @@ Instance.new("UICorner", topBar).CornerRadius = UDim.new(0, 15)
 local title = Instance.new("TextLabel")
 title.Size = UDim2.new(1, -100, 1, 0)
 title.BackgroundTransparency = 1
-title.Text = "Exsut Club | V73"
+title.Text = "Exsut Club | V75"
 title.TextColor3 = Color3.fromRGB(255, 255, 255)
 title.Font = Enum.Font.GothamBold
 title.TextSize = 16
@@ -875,6 +862,59 @@ local function createModeSelector(parent)
     end)
 end
 
+-- Ползунок скорости
+local function createSlider(parent, text, min, max, default, callback)
+    local frame = Instance.new("Frame", parent)
+    frame.Size = UDim2.new(1, -10, 0, 50)
+    frame.BackgroundColor3 = Color3.fromRGB(30, 25, 35)
+    frame.BackgroundTransparency = 0.3
+    Instance.new("UICorner", frame).CornerRadius = UDim.new(0, 6)
+
+    local lbl = Instance.new("TextLabel", frame)
+    lbl.Size = UDim2.new(1, -20, 0, 20)
+    lbl.Position = UDim2.new(0, 10, 0, 5)
+    lbl.BackgroundTransparency = 1
+    lbl.Text = text..": "..default
+    lbl.TextColor3 = Color3.fromRGB(220, 220, 220)
+    lbl.Font = Enum.Font.GothamBold
+    lbl.TextSize = 12
+    lbl.TextXAlignment = Enum.TextXAlignment.Left
+
+    local bar = Instance.new("Frame", frame)
+    bar.Size = UDim2.new(1, -20, 0, 6)
+    bar.Position = UDim2.new(0, 10, 0, 30)
+    bar.BackgroundColor3 = Color3.fromRGB(60, 60, 60)
+    Instance.new("UICorner", bar).CornerRadius = UDim.new(1, 0)
+
+    local fill = Instance.new("Frame", bar)
+    fill.Size = UDim2.new((default - min)/(max - min), 0, 1, 0)
+    fill.BackgroundColor3 = Color3.fromRGB(255, 50, 50)
+    Instance.new("UICorner", fill).CornerRadius = UDim.new(1, 0)
+
+    local knob = Instance.new("Frame", bar)
+    knob.Size = UDim2.new(0, 16, 0, 16)
+    knob.Position = UDim2.new((default - min)/(max - min), -8, 0.5, -8)
+    knob.BackgroundColor3 = Color3.new(1,1,1)
+    Instance.new("UICorner", knob).CornerRadius = UDim.new(1, 0)
+
+    local dragging = false
+    bar.InputBegan:Connect(function(input) if input.UserInputType == Enum.UserInputType.MouseButton1 then dragging = true; main.Active = false end end)
+    UIS.InputEnded:Connect(function(input) if input.UserInputType == Enum.UserInputType.MouseButton1 then dragging = false; main.Active = true end end)
+    UIS.InputChanged:Connect(function(input)
+        if dragging and input.UserInputType == Enum.UserInputType.MouseMovement then
+            local mouseX = UIS:GetMouseLocation().X
+            local barAbsX = bar.AbsolutePosition.X
+            local barAbsW = bar.AbsoluteSize.X
+            local pct = math.clamp((mouseX - barAbsX) / barAbsW, 0, 1)
+            fill.Size = UDim2.new(pct, 0, 1, 0)
+            knob.Position = UDim2.new(pct, -8, 0.5, -8)
+            local val = math.floor(min + (max - min) * pct)
+            lbl.Text = text..": "..val
+            callback(val)
+        end
+    end)
+end
+
 createToggle(pageESP, "Player ESP", CONFIG.ESP_Players, function(s) CONFIG.ESP_Players = s end)
 createToggle(pageESP, "Coin ESP", CONFIG.ESP_Coins, function(s) CONFIG.ESP_Coins = s end)
 createToggle(pageESP, "Gun ESP", CONFIG.ESP_Guns, function(s) CONFIG.ESP_Guns = s end)
@@ -899,6 +939,7 @@ createToggle(pageMisc, "GodMode", CONFIG.GodMode, function(s) CONFIG.GodMode = s
 
 createToggle(pageFarm, "Auto Farm", CONFIG.AutoFarm, function(s) CONFIG.AutoFarm = s end)
 createModeSelector(pageFarm)
+createSlider(pageFarm, "⚡ Скорость", 10, 150, CONFIG.Speed, function(val) CONFIG.Speed = val end)
 createToggle(pageFarm, "Auto Death (40)", CONFIG.AutoDeath, function(s) CONFIG.AutoDeath = s end)
 createToggle(pageFarm, "Anti-Murderer", CONFIG.AntiMurderer, function(s) CONFIG.AntiMurderer = s end)
 
@@ -916,4 +957,4 @@ createButton(pageTeleport, "🔄 Rejoin (текущий)", function()
 end)
 
 pages["ESP"].Visible = true
-print("✅ ExsutClub V73 загружен! Пофикшен взлет вверх, добавлен умный обход мардера.")
+print("✅ ExsutClub V75 загружен! Добавлен ползунок скорости.")
