@@ -1,5 +1,6 @@
 --====================================================================
---  ExsutClub | Script (V71 ULTIMATE ANTI-AFK + SPEED SLIDER FIX)
+--  ExsutClub | Script (V72 + Server Finder)
+--  Добавлен поиск серверов с малым количеством игроков
 --====================================================================
 if _G.ExsutClubLoaded then return end
 _G.ExsutClubLoaded = true
@@ -55,7 +56,7 @@ local hudLabel = nil
 local manualVel = nil
 local flyVel = nil
 
--- ==== ФИЗИКА: AlignPosition ====
+-- ==== ФИЗИКА ====
 local alignPos = nil
 local alignAttachment = nil
 
@@ -409,7 +410,7 @@ RunService.Stepped:Connect(function()
     end
 end)
 
--- Fly (Ручной)
+-- Fly
 RunService.RenderStepped:Connect(function()
     if not CONFIG.Fly then 
         if manualVel then manualVel:Destroy(); manualVel = nil end
@@ -613,6 +614,7 @@ task.spawn(function()
     end
 end)
 
+-- Анти-Мардер
 RunService.Heartbeat:Connect(function()
     if not CONFIG.AntiMurderer or CONFIG.AutoFarm then return end
     local now = tick()
@@ -631,7 +633,7 @@ RunService.Heartbeat:Connect(function()
 end)
 
 --============================================================
--- НОВЫЙ UI С ПОЛЗУНКОМ (ИСПРАВЛЕННЫЙ)
+-- НОВЫЙ UI (С КНОПКАМИ ПОИСКА СЕРВЕРОВ)
 --============================================================
 local gui = Instance.new("ScreenGui")
 gui.Name = "ExsutClubUI"
@@ -683,7 +685,7 @@ Instance.new("UICorner", topBar).CornerRadius = UDim.new(0, 15)
 local title = Instance.new("TextLabel")
 title.Size = UDim2.new(1, -100, 1, 0)
 title.BackgroundTransparency = 1
-title.Text = "Exsut Club | V71"
+title.Text = "Exsut Club | V72"
 title.TextColor3 = Color3.fromRGB(255, 255, 255)
 title.Font = Enum.Font.GothamBold
 title.TextSize = 16
@@ -728,7 +730,7 @@ Instance.new("UIPadding", content).PaddingLeft = UDim.new(0, 10)
 Instance.new("UIPadding", content).PaddingTop = UDim.new(0, 5)
 
 local pages = {}
-local currentPage = "ESP"
+local currentPage = "Teleport"
 
 local function createTab(name, icon, pageName)
     local btn = Instance.new("TextButton")
@@ -874,7 +876,6 @@ local function createModeSelector(parent)
     end)
 end
 
--- ПОЛЗУНОК СКОРОСТИ С ФИКСОМ
 local function createSlider(parent, text, min, max, default, callback)
     local frame = Instance.new("Frame", parent)
     frame.Size = UDim2.new(1, -10, 0, 50)
@@ -958,10 +959,11 @@ createToggle(pageMisc, "GodMode", CONFIG.GodMode, function(s) CONFIG.GodMode = s
 
 createToggle(pageFarm, "Auto Farm", CONFIG.AutoFarm, function(s) CONFIG.AutoFarm = s end)
 createModeSelector(pageFarm)
-createSlider(pageFarm, "⚡ Скорость", 10, 150, CONFIG.Speed, function(val) CONFIG.Speed = val end) -- ВОТ ОН
+createSlider(pageFarm, "⚡ Скорость", 10, 150, CONFIG.Speed, function(val) CONFIG.Speed = val end)
 createToggle(pageFarm, "Auto Death (40)", CONFIG.AutoDeath, function(s) CONFIG.AutoDeath = s end)
 createToggle(pageFarm, "Anti-Murderer", CONFIG.AntiMurderer, function(s) CONFIG.AntiMurderer = s end)
 
+-- Кнопки телепортации (включая новые)
 createButton(pageTeleport, "🌐 Server Hop (8+ players)", function()
     local servers = HttpService:JSONDecode(game:HttpGet("https://games.roblox.com/v1/games/" .. game.PlaceId .. "/servers/Public?sortOrder=Asc&limit=100"))
     local bestServer = nil
@@ -975,5 +977,44 @@ createButton(pageTeleport, "🔄 Rejoin (текущий)", function()
     pcall(function() TeleportService:TeleportToPlaceInstance(game.PlaceId, game.JobId, LP) end)
 end)
 
-pages["Farm"].Visible = true
-print("✅ ExsutClub V71 + ULTIMATE Anti-AFK загружен!")
+-- НОВАЯ КНОПКА: Поиск пустого сервера
+createButton(pageTeleport, "🔍 Найти пустой сервер (1-2 игрока)", function()
+    local success, servers = pcall(function()
+        return HttpService:JSONDecode(game:HttpGet("https://games.roblox.com/v1/games/" .. game.PlaceId .. "/servers/Public?sortOrder=Asc&limit=100&excludeFullGames=true"))
+    end)
+    
+    if not success or not servers or not servers.data then
+        game:GetService("StarterGui"):SetCore("SendNotification", {
+            Title = "❌ Ошибка",
+            Text = "Не удалось получить список серверов",
+            Duration = 5
+        })
+        return
+    end
+    
+    local foundServer = nil
+    for _, v in ipairs(servers.data) do
+        if v.playing >= 1 and v.playing <= 2 and v.id ~= game.JobId then
+            foundServer = v.id
+            break
+        end
+    end
+    
+    if foundServer then
+        game:GetService("StarterGui"):SetCore("SendNotification", {
+            Title = "✅ Сервер найден",
+            Text = "Переход на сервер с " .. (foundServer.playing or "мало") .. " игроками...",
+            Duration = 5
+        })
+        pcall(function() TeleportService:TeleportToPlaceInstance(game.PlaceId, foundServer, LP) end)
+    else
+        game:GetService("StarterGui"):SetCore("SendNotification", {
+            Title = "❌ Не найдено",
+            Text = "Серверов с 1-2 игроками не найдено. Попробуй позже.",
+            Duration = 5
+        })
+    end
+end)
+
+pages["Teleport"].Visible = true
+print("✅ ExsutClub V72 + Server Finder загружен!")
