@@ -1,8 +1,8 @@
 --============================================================
--- ExsutClub V67 | FULL FIXED (NO SHORTCUTS)
+-- ExsutClub V68 | FULL FIXED
 -- AutoFarm (рекурсивный, ближайшая монета, дистанция от мардера)
--- AutoDeath (0/40 + атрибуты) | Прямоугольная панель профиля внизу
--- UI исправлен (ничего не обрезается)
+-- AutoDeath (улучшенный поиск 0/40 + атрибуты + правый верх)
+-- Прямоугольная панель профиля внизу | UI исправлен
 --============================================================
 if _G.ExsutClubLoaded then return end
 _G.ExsutClubLoaded = true
@@ -406,31 +406,61 @@ task.spawn(function()
 end)
 
 -- ============================================================
--- АВТО-СМЕРТЬ (возвращена + поиск 0/40)
+-- АВТО-СМЕРТЬ (УЛУЧШЕННЫЙ ПОИСК)
 -- ============================================================
 task.spawn(function()
     while true do
-        task.wait(0.8)
+        task.wait(0.6)
         if CONFIG.AutoDeath and CONFIG.AutoFarm and not isInLobby() then
             local char = LP.Character
             if char then
                 local bagCount = 0
-                bagCount = LP:GetAttribute("BagCount") or LP:GetAttribute("Coins") or LP:GetAttribute("Bag") or 0
+
+                -- 1) Атрибуты на игроке
+                bagCount = LP:GetAttribute("BagCount") or LP:GetAttribute("Coins") or LP:GetAttribute("Bag") or LP:GetAttribute("CoinCount") or 0
+
+                -- 2) Атрибуты на персонаже
+                if bagCount == 0 and char then
+                    bagCount = char:GetAttribute("BagCount") or char:GetAttribute("Coins") or char:GetAttribute("Bag") or 0
+                end
+
+                -- 3) Поиск текста 0/40 в PlayerGui (включая правый верх)
                 if bagCount == 0 then
                     local gui = LP:FindFirstChild("PlayerGui")
                     if gui then
                         for _, v in ipairs(gui:GetDescendants()) do
                             if v:IsA("TextLabel") then
-                                local num = tonumber(v.Text:match("(%d+)%s*/%s*40"))
-                                if num and num > bagCount then bagCount = num end
-                                if v.Text:find("Монет") or v.Text:find("Coins") then
-                                    local num2 = tonumber(v.Text:match("%d+"))
-                                    if num2 and num2 > bagCount then bagCount = num2 end
+                                local txt = v.Text
+                                -- Ищем формат "0/40" или "40/40"
+                                local num = tonumber(txt:match("(%d+)%s*/%s*40"))
+                                if num and num > bagCount then
+                                    bagCount = num
+                                end
+                                -- Ищем просто число 40
+                                if txt == "40" or txt == "40/40" then
+                                    bagCount = 40
+                                end
+                                -- Ищем "Монет: 40" или "Coins: 40"
+                                if txt:find("Монет") or txt:find("Coins") then
+                                    local n = tonumber(txt:match("%d+"))
+                                    if n and n > bagCount then bagCount = n end
                                 end
                             end
                         end
                     end
                 end
+
+                -- 4) Поиск в workspace (если счётчик там)
+                if bagCount == 0 then
+                    for _, obj in ipairs(workspace:GetDescendants()) do
+                        if obj:IsA("TextLabel") and obj.Text:find("/40") then
+                            local num = tonumber(obj.Text:match("(%d+)%s*/%s*40"))
+                            if num and num > bagCount then bagCount = num end
+                        end
+                    end
+                end
+
+                -- 5) Если мешок полон (≥40) — умираем
                 if bagCount >= 40 then
                     local hum = char:FindFirstChildOfClass("Humanoid")
                     if hum then hum.Health = 0 end
@@ -537,7 +567,7 @@ Instance.new("UICorner", topBar).CornerRadius = UDim.new(0, 15)
 local title = Instance.new("TextLabel")
 title.Size = UDim2.new(1, -80, 1, 0)
 title.BackgroundTransparency = 1
-title.Text = "❄ EXSUT CLUB | V67"
+title.Text = "❄ EXSUT CLUB | V68"
 title.TextColor3 = Color3.fromRGB(0, 170, 255)
 title.Font = Enum.Font.GothamBlack
 title.TextSize = 20
@@ -566,7 +596,6 @@ openBtn.MouseButton1Click:Connect(function()
     openBtn.Visible = false
 end)
 
--- Контентная часть (заканчивается над нижней панелью профиля)
 local content = Instance.new("Frame", main)
 content.Size = UDim2.new(1, -20, 1, -150)
 content.Position = UDim2.new(0, 10, 0, 55)
@@ -780,4 +809,4 @@ LP:GetPropertyChangedSignal("DisplayName"):Connect(function()
     nameLabel.Text = LP.DisplayName .. " (@" .. LP.Name .. ")"
 end)
 
-print("✅ ExsutClub V67 загружен! Полный код без сокращений. Панель профиля внутри основной панели.")
+print("✅ ExsutClub V68 загружен! Авто-смерть улучшена (поиск 0/40 + атрибуты + правый верх).")
