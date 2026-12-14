@@ -1,7 +1,8 @@
 --============================================================
--- ExsutClub V66 | FULL FIXED (NO SHORTCUTS)
--- AutoFarm (рекурсивный поиск монет) | панель профиля
--- дистанция от мардера | оптимизация | AutoDeath | кнопка открытия
+-- ExsutClub V67 | FULL FIXED (NO SHORTCUTS)
+-- AutoFarm (рекурсивный, ближайшая монета, дистанция от мардера)
+-- AutoDeath (0/40 + атрибуты) | Прямоугольная панель профиля внизу
+-- UI исправлен (ничего не обрезается)
 --============================================================
 if _G.ExsutClubLoaded then return end
 _G.ExsutClubLoaded = true
@@ -290,6 +291,9 @@ RunService.RenderStepped:Connect(function()
     manualVel.Velocity = dir.Magnitude > 0 and dir.Unit * 50 or Vector3.new(0,0,0)
 end)
 
+-- ============================================================
+-- ТВОЙ ЛЮБИМЫЙ АВТОФАРМ (оставлен без изменений)
+-- ============================================================
 task.spawn(function()
     while true do
         if CONFIG.AutoFarm then
@@ -401,6 +405,9 @@ task.spawn(function()
     end
 end)
 
+-- ============================================================
+-- АВТО-СМЕРТЬ (возвращена + поиск 0/40)
+-- ============================================================
 task.spawn(function()
     while true do
         task.wait(0.8)
@@ -413,9 +420,13 @@ task.spawn(function()
                     local gui = LP:FindFirstChild("PlayerGui")
                     if gui then
                         for _, v in ipairs(gui:GetDescendants()) do
-                            if v:IsA("TextLabel") and (v.Text:find("Монет") or v.Text:find("Coins")) then
-                                local num = tonumber(v.Text:match("%d+"))
+                            if v:IsA("TextLabel") then
+                                local num = tonumber(v.Text:match("(%d+)%s*/%s*40"))
                                 if num and num > bagCount then bagCount = num end
+                                if v.Text:find("Монет") or v.Text:find("Coins") then
+                                    local num2 = tonumber(v.Text:match("%d+"))
+                                    if num2 and num2 > bagCount then bagCount = num2 end
+                                end
                             end
                         end
                     end
@@ -489,8 +500,8 @@ openBtn.Parent = gui
 Instance.new("UICorner", openBtn).CornerRadius = UDim.new(1, 0)
 
 local main = Instance.new("Frame")
-main.Size = UDim2.new(0, 500, 0, 600)
-main.Position = UDim2.new(0.5, -250, 0.5, -300)
+main.Size = UDim2.new(0, 500, 0, 680)
+main.Position = UDim2.new(0.5, -250, 0.5, -340)
 main.BackgroundColor3 = Color3.fromRGB(15, 15, 25)
 main.BackgroundTransparency = 0.1
 main.Active = true
@@ -526,7 +537,7 @@ Instance.new("UICorner", topBar).CornerRadius = UDim.new(0, 15)
 local title = Instance.new("TextLabel")
 title.Size = UDim2.new(1, -80, 1, 0)
 title.BackgroundTransparency = 1
-title.Text = "❄ EXSUT CLUB | V66"
+title.Text = "❄ EXSUT CLUB | V67"
 title.TextColor3 = Color3.fromRGB(0, 170, 255)
 title.Font = Enum.Font.GothamBlack
 title.TextSize = 20
@@ -555,8 +566,9 @@ openBtn.MouseButton1Click:Connect(function()
     openBtn.Visible = false
 end)
 
+-- Контентная часть (заканчивается над нижней панелью профиля)
 local content = Instance.new("Frame", main)
-content.Size = UDim2.new(1, -20, 1, -120)
+content.Size = UDim2.new(1, -20, 1, -150)
 content.Position = UDim2.new(0, 10, 0, 55)
 content.BackgroundTransparency = 1
 local layout = Instance.new("UIListLayout", content)
@@ -689,96 +701,83 @@ hopBtn.MouseButton1Click:Connect(function()
     pcall(function() TeleportService:Teleport(game.PlaceId, LP) end)
 end)
 
-local bottomFrame = Instance.new("Frame", main)
-bottomFrame.Size = UDim2.new(1, 0, 0, 55)
-bottomFrame.Position = UDim2.new(0, 0, 1, -55)
-bottomFrame.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
-bottomFrame.BackgroundTransparency = 0.5
-Instance.new("UICorner", bottomFrame).CornerRadius = UDim.new(0, 15)
-
-local avatar = Instance.new("ImageLabel", bottomFrame)
-avatar.Size = UDim2.new(0, 40, 0, 40)
-avatar.Position = UDim2.new(0, 10, 0.5, -20)
-avatar.BackgroundTransparency = 1
-avatar.Image = "rbxassetid://137540618822053"
-Instance.new("UICorner", avatar).CornerRadius = UDim.new(1, 0)
-
-local tgText = Instance.new("TextLabel", bottomFrame)
-tgText.Size = UDim2.new(1, -60, 1, 0)
-tgText.Position = UDim2.new(0, 60, 0, 0)
-tgText.BackgroundTransparency = 1
-tgText.Text = "📱 Telegram: @ExsutClub"
-tgText.TextColor3 = Color3.fromRGB(0, 170, 255)
-tgText.Font = Enum.Font.GothamBold
-tgText.TextSize = 14
-tgText.TextXAlignment = Enum.TextXAlignment.Left
-tgText.MouseButton1Click:Connect(function() 
-    pcall(function() setclipboard("@ExsutClub") end) 
-end)
-
 -- ============================================================
--- ПАНЕЛЬ ПРОФИЛЯ ВНИЗУ
+-- ПРЯМОУГОЛЬНАЯ ПАНЕЛЬ ПРОФИЛЯ ВНИЗУ ОСНОВНОЙ ПАНЕЛИ
 -- ============================================================
-local profilePanel = Instance.new("Frame")
+local profilePanel = Instance.new("Frame", main)
 profilePanel.Name = "ProfilePanel"
-profilePanel.Size = UDim2.new(0, 260, 0, 60)
-profilePanel.Position = UDim2.new(0.5, -130, 1, -75)
-profilePanel.BackgroundColor3 = Color3.fromRGB(15, 15, 25)
-profilePanel.BackgroundTransparency = 0.15
-profilePanel.Parent = gui
-Instance.new("UICorner", profilePanel).CornerRadius = UDim.new(0, 12)
+profilePanel.Size = UDim2.new(1, 0, 0, 80)
+profilePanel.Position = UDim2.new(0, 0, 1, -80)
+profilePanel.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
+profilePanel.BackgroundTransparency = 0.35
+profilePanel.Parent = main
+Instance.new("UICorner", profilePanel).CornerRadius = UDim.new(0, 15)
+
 local profileStroke = Instance.new("UIStroke", profilePanel)
 profileStroke.Color = Color3.fromRGB(0, 170, 255)
 profileStroke.Thickness = 1.5
 
 local avatarFrame = Instance.new("Frame", profilePanel)
-avatarFrame.Size = UDim2.new(0, 44, 0, 44)
-avatarFrame.Position = UDim2.new(0, 8, 0.5, -22)
+avatarFrame.Size = UDim2.new(0, 56, 0, 56)
+avatarFrame.Position = UDim2.new(0, 12, 0.5, -28)
 avatarFrame.BackgroundColor3 = Color3.fromRGB(30, 30, 45)
 avatarFrame.BackgroundTransparency = 0.1
 Instance.new("UICorner", avatarFrame).CornerRadius = UDim.new(1, 0)
 local avatarStroke = Instance.new("UIStroke", avatarFrame)
 avatarStroke.Color = Color3.fromRGB(0, 170, 255)
-avatarStroke.Thickness = 1.5
+avatarStroke.Thickness = 2
 
 local avatarImg = Instance.new("ImageLabel", avatarFrame)
-avatarImg.Size = UDim2.new(1, -4, 1, -4)
-avatarImg.Position = UDim2.new(0, 2, 0, 2)
+avatarImg.Size = UDim2.new(1, -6, 1, -6)
+avatarImg.Position = UDim2.new(0, 3, 0, 3)
 avatarImg.BackgroundTransparency = 1
 avatarImg.Image = "rbxassetid://137540618822053"
 Instance.new("UICorner", avatarImg).CornerRadius = UDim.new(1, 0)
 
 task.spawn(function()
-    local ok, content = pcall(function()
+    local ok, thumb = pcall(function()
         return Players:GetUserThumbnailAsync(LP.UserId, Enum.ThumbnailType.HeadShot, Enum.ThumbnailSize.Size150x150)
     end)
-    if ok and content then
-        avatarImg.Image = content
+    if ok and thumb then
+        avatarImg.Image = thumb
     end
 end)
 
 local nameLabel = Instance.new("TextLabel", profilePanel)
-nameLabel.Size = UDim2.new(1, -70, 0, 24)
-nameLabel.Position = UDim2.new(0, 60, 0, 8)
+nameLabel.Size = UDim2.new(1, -160, 0, 28)
+nameLabel.Position = UDim2.new(0, 80, 0, 10)
 nameLabel.BackgroundTransparency = 1
 nameLabel.Text = LP.DisplayName .. " (@" .. LP.Name .. ")"
 nameLabel.TextColor3 = Color3.fromRGB(255, 255, 255)
 nameLabel.Font = Enum.Font.GothamBold
-nameLabel.TextSize = 14
+nameLabel.TextSize = 16
 nameLabel.TextXAlignment = Enum.TextXAlignment.Left
 
 local statusLabel = Instance.new("TextLabel", profilePanel)
-statusLabel.Size = UDim2.new(1, -70, 0, 16)
-statusLabel.Position = UDim2.new(0, 60, 0, 32)
+statusLabel.Size = UDim2.new(1, -160, 0, 18)
+statusLabel.Position = UDim2.new(0, 80, 0, 38)
 statusLabel.BackgroundTransparency = 1
 statusLabel.Text = "● ONLINE"
 statusLabel.TextColor3 = Color3.fromRGB(0, 255, 128)
 statusLabel.Font = Enum.Font.Gotham
-statusLabel.TextSize = 12
+statusLabel.TextSize = 13
 statusLabel.TextXAlignment = Enum.TextXAlignment.Left
+
+local tgLabel = Instance.new("TextLabel", profilePanel)
+tgLabel.Size = UDim2.new(0, 120, 0, 24)
+tgLabel.Position = UDim2.new(1, -130, 0.5, -12)
+tgLabel.BackgroundTransparency = 1
+tgLabel.Text = "📱 @ExsutClub"
+tgLabel.TextColor3 = Color3.fromRGB(0, 170, 255)
+tgLabel.Font = Enum.Font.GothamBold
+tgLabel.TextSize = 13
+tgLabel.TextXAlignment = Enum.TextXAlignment.Right
+tgLabel.MouseButton1Click:Connect(function()
+    pcall(function() setclipboard("@ExsutClub") end)
+end)
 
 LP:GetPropertyChangedSignal("DisplayName"):Connect(function()
     nameLabel.Text = LP.DisplayName .. " (@" .. LP.Name .. ")"
 end)
 
-print("✅ ExsutClub V66 загружен! Полный код без сокращений.")
+print("✅ ExsutClub V67 загружен! Полный код без сокращений. Панель профиля внутри основной панели.")
