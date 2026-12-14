@@ -1,8 +1,8 @@
 --============================================================
--- ExsutClub V68 | FULL FIXED
+-- ExsutClub V69 | FULL
 -- AutoFarm (рекурсивный, ближайшая монета, дистанция от мардера)
--- AutoDeath (улучшенный поиск 0/40 + атрибуты + правый верх)
--- Прямоугольная панель профиля внизу | UI исправлен
+-- AutoDeath (getBagCoinCount >= AutoDeathBagLimit)
+-- AntiAFK (прыжок каждые 10 сек) | Прямоугольная панель с иконкой и Telegram
 --============================================================
 if _G.ExsutClubLoaded then return end
 _G.ExsutClubLoaded = true
@@ -15,6 +15,7 @@ local LP = Players.LocalPlayer
 
 local CONFIG = {
     AutoFarm = false,
+    FarmMode = "All",          -- "All" / "CoinsOnly" / "LevelFarm"
     Speed = 45,
     Noclip = true,
     ESP_Roles = true,
@@ -31,6 +32,7 @@ local CONFIG = {
     BigHitbox = false,
     GunGrabber = false,
     AutoDeath = true,
+    AutoDeathBagLimit = 40,
 }
 
 local collected = {}
@@ -54,6 +56,35 @@ local function isInLobby()
         end
     end
     return false
+end
+
+-- ============================================================
+-- ФУНКЦИЯ ПОДСЧЁТА МОНЕТ В МЕШКЕ (для авто-смерти)
+-- ============================================================
+local function getBagCoinCount()
+    -- 1) Атрибуты на игроке
+    local attr = LP:GetAttribute("BagCount") or LP:GetAttribute("Coins") or LP:GetAttribute("Bag") or LP:GetAttribute("CoinCount")
+    if type(attr) == "number" then return attr end
+    -- 2) Атрибуты на персонаже
+    local char = LP.Character
+    if char then
+        local a2 = char:GetAttribute("BagCount") or char:GetAttribute("Coins") or char:GetAttribute("Bag")
+        if type(a2) == "number" then return a2 end
+    end
+    -- 3) Текст "X/40" в PlayerGui
+    local gui = LP:FindFirstChild("PlayerGui")
+    if gui then
+        for _, v in ipairs(gui:GetDescendants()) do
+            if v:IsA("TextLabel") then
+                local num = v.Text:match("^(%d+)%s*/%s*40$")
+                if num then
+                    local n = tonumber(num)
+                    if n then return n end
+                end
+            end
+        end
+    end
+    return 0
 end
 
 local function getCoins()
@@ -111,6 +142,7 @@ LP.CharacterAdded:Connect(function(char)
     char:WaitForChild("HumanoidRootPart", 5)
 end)
 
+-- ==== ESP РОЛЕЙ ====
 task.spawn(function()
     while true do
         task.wait(0.5)
@@ -142,6 +174,7 @@ task.spawn(function()
     end
 end)
 
+-- ==== ESP МОНЕТ ====
 task.spawn(function()
     while true do
         task.wait(0.6)
@@ -162,6 +195,7 @@ task.spawn(function()
     end
 end)
 
+-- ==== Aimbot ====
 RunService.Heartbeat:Connect(function()
     local myHrp = LP.Character and LP.Character:FindFirstChild("HumanoidRootPart")
     if not myHrp then return end
@@ -183,6 +217,7 @@ RunService.Heartbeat:Connect(function()
     if target then workspace.CurrentCamera.CFrame = CFrame.new(workspace.CurrentCamera.CFrame.Position, target.Position) end
 end)
 
+-- ==== Kill Aura ====
 RunService.Heartbeat:Connect(function()
     if not CONFIG.KillAura then return end
     local char = LP.Character
@@ -205,12 +240,14 @@ RunService.Heartbeat:Connect(function()
     end
 end)
 
+-- ==== GodMode ====
 RunService.Heartbeat:Connect(function()
     if not CONFIG.GodMode then return end
     local hum = LP.Character and LP.Character:FindFirstChildOfClass("Humanoid")
     if hum then hum.Health = hum.MaxHealth end
 end)
 
+-- ==== BigHitbox ====
 RunService.Heartbeat:Connect(function()
     if CONFIG.BigHitbox then
         local char = LP.Character
@@ -226,6 +263,7 @@ RunService.Heartbeat:Connect(function()
     end
 end)
 
+-- ==== GunGrabber ====
 task.spawn(function()
     while true do
         task.wait(0.3)
@@ -245,6 +283,7 @@ task.spawn(function()
     end
 end)
 
+-- ==== InfiniteJump ====
 UIS.JumpRequest:Connect(function()
     if CONFIG.InfiniteJump then
         local char = LP.Character
@@ -255,6 +294,7 @@ UIS.JumpRequest:Connect(function()
     end
 end)
 
+-- ==== Noclip + SpeedHack ====
 RunService.Stepped:Connect(function()
     if not LP.Character then return end
     if CONFIG.Noclip or CONFIG.AutoFarm or CONFIG.Fly then
@@ -268,6 +308,7 @@ RunService.Stepped:Connect(function()
     end
 end)
 
+-- ==== Fly ====
 RunService.RenderStepped:Connect(function()
     if not CONFIG.Fly then 
         if manualVel then manualVel:Destroy(); manualVel = nil end
@@ -292,7 +333,7 @@ RunService.RenderStepped:Connect(function()
 end)
 
 -- ============================================================
--- ТВОЙ ЛЮБИМЫЙ АВТОФАРМ (оставлен без изменений)
+-- ТВОЙ ЛЮБИМЫЙ АВТОФАРМ
 -- ============================================================
 task.spawn(function()
     while true do
@@ -406,82 +447,45 @@ task.spawn(function()
 end)
 
 -- ============================================================
--- АВТО-СМЕРТЬ (УЛУЧШЕННЫЙ ПОИСК)
+-- АВТОСМЕРТЬ (ТОЧНО КАК ТЫ СКИНУЛ)
 -- ============================================================
 task.spawn(function()
     while true do
-        task.wait(0.6)
-        if CONFIG.AutoDeath and CONFIG.AutoFarm and not isInLobby() then
+        task.wait(1)
+        if CONFIG.AutoDeath and CONFIG.AutoFarm and not isInLobby() and CONFIG.FarmMode ~= "LevelFarm" then
+            if CONFIG.FarmMode == "CoinsOnly" then task.wait(1); continue end
+            local char = LP.Character
+            if char and getBagCoinCount() >= CONFIG.AutoDeathBagLimit then
+                local hum = char:FindFirstChildOfClass("Humanoid")
+                if hum then hum.Health = 0; task.wait(3); collected = {} end
+            end
+        end
+    end
+end)
+
+-- ============================================================
+-- АНТИ-АФК: ПРЫЖОК КАЖДЫЕ 10 СЕКУНД
+-- ============================================================
+task.spawn(function()
+    while true do
+        task.wait(10)
+        if CONFIG.AntiAFK then
             local char = LP.Character
             if char then
-                local bagCount = 0
-
-                -- 1) Атрибуты на игроке
-                bagCount = LP:GetAttribute("BagCount") or LP:GetAttribute("Coins") or LP:GetAttribute("Bag") or LP:GetAttribute("CoinCount") or 0
-
-                -- 2) Атрибуты на персонаже
-                if bagCount == 0 and char then
-                    bagCount = char:GetAttribute("BagCount") or char:GetAttribute("Coins") or char:GetAttribute("Bag") or 0
-                end
-
-                -- 3) Поиск текста 0/40 в PlayerGui (включая правый верх)
-                if bagCount == 0 then
-                    local gui = LP:FindFirstChild("PlayerGui")
-                    if gui then
-                        for _, v in ipairs(gui:GetDescendants()) do
-                            if v:IsA("TextLabel") then
-                                local txt = v.Text
-                                -- Ищем формат "0/40" или "40/40"
-                                local num = tonumber(txt:match("(%d+)%s*/%s*40"))
-                                if num and num > bagCount then
-                                    bagCount = num
-                                end
-                                -- Ищем просто число 40
-                                if txt == "40" or txt == "40/40" then
-                                    bagCount = 40
-                                end
-                                -- Ищем "Монет: 40" или "Coins: 40"
-                                if txt:find("Монет") or txt:find("Coins") then
-                                    local n = tonumber(txt:match("%d+"))
-                                    if n and n > bagCount then bagCount = n end
-                                end
-                            end
-                        end
-                    end
-                end
-
-                -- 4) Поиск в workspace (если счётчик там)
-                if bagCount == 0 then
-                    for _, obj in ipairs(workspace:GetDescendants()) do
-                        if obj:IsA("TextLabel") and obj.Text:find("/40") then
-                            local num = tonumber(obj.Text:match("(%d+)%s*/%s*40"))
-                            if num and num > bagCount then bagCount = num end
-                        end
-                    end
-                end
-
-                -- 5) Если мешок полон (≥40) — умираем
-                if bagCount >= 40 then
-                    local hum = char:FindFirstChildOfClass("Humanoid")
-                    if hum then hum.Health = 0 end
-                    task.wait(3)
-                    collected = {}
+                local hum = char:FindFirstChildOfClass("Humanoid")
+                if hum then
+                    -- Прыжок
+                    hum:ChangeState(Enum.HumanoidStateType.Jumping)
+                    task.wait(0.2)
+                    -- Небольшое движение
+                    hum:Move(Vector3.new(math.random(-1,1), 0, math.random(-1,1)), Vector3.new(0,0,0))
                 end
             end
         end
     end
 end)
 
-task.spawn(function()
-    while true do
-        task.wait(60)
-        if CONFIG.AntiAFK then
-            local hum = LP.Character and LP.Character:FindFirstChildOfClass("Humanoid")
-            if hum then hum:Move(Vector3.new(math.random(-1,1), 0, math.random(-1,1)), Vector3.new(0,0,0)) end
-        end
-    end
-end)
-
+-- ==== AntiMurderer ====
 RunService.Heartbeat:Connect(function()
     if not CONFIG.AntiMurderer then return end
     local myRole = detectRole(LP)
@@ -508,7 +512,7 @@ RunService.Heartbeat:Connect(function()
 end)
 
 --============================================================
--- UI
+-- UI: ПРЯМОУГОЛЬНАЯ ПАНЕЛЬ + ИКОНКА + ПРОФИЛЬ + TELEGRAM
 --============================================================
 local gui = Instance.new("ScreenGui")
 gui.Name = "ExsutClubUI"
@@ -516,6 +520,7 @@ gui.ResetOnSpawn = false
 gui.IgnoreGuiInset = true
 gui.Parent = LP:WaitForChild("PlayerGui")
 
+-- Кнопка открытия (круглая, по центру)
 local openBtn = Instance.new("TextButton")
 openBtn.Name = "OpenBtn"
 openBtn.Size = UDim2.new(0, 50, 0, 50)
@@ -543,38 +548,30 @@ local mainStroke = Instance.new("UIStroke", main)
 mainStroke.Color = Color3.fromRGB(0, 170, 255)
 mainStroke.Thickness = 2
 
-local bgImage = Instance.new("ImageLabel")
-bgImage.Size = UDim2.new(1, 0, 1, 0)
-bgImage.BackgroundTransparency = 1
-bgImage.Image = "rbxassetid://137540618822053"
-bgImage.ImageTransparency = 0.3
-bgImage.ScaleType = Enum.ScaleType.Crop
-bgImage.Parent = main
+-- Логотип ExsutClub (фото)
+local logo = Instance.new("ImageLabel")
+logo.Name = "Logo"
+logo.Size = UDim2.new(0, 120, 0, 120)
+logo.Position = UDim2.new(0.5, -60, 0, 60)
+logo.BackgroundTransparency = 1
+logo.Image = "rbxassetid://137540618822053" -- замени на ID своего фото ExsutClub
+logo.ScaleType = Enum.ScaleType.Fit
+logo.ZIndex = 5
+logo.Parent = main
 
-local bgDark = Instance.new("Frame")
-bgDark.Size = UDim2.new(1, 0, 1, 0)
-bgDark.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
-bgDark.BackgroundTransparency = 0.4
-bgDark.Parent = main
-
-local topBar = Instance.new("Frame")
-topBar.Size = UDim2.new(1, 0, 0, 50)
-topBar.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
-topBar.BackgroundTransparency = 0.5
-topBar.Parent = main
-Instance.new("UICorner", topBar).CornerRadius = UDim.new(0, 15)
-
+-- Заголовок
 local title = Instance.new("TextLabel")
-title.Size = UDim2.new(1, -80, 1, 0)
+title.Size = UDim2.new(1, -80, 0, 30)
+title.Position = UDim2.new(0, 15, 0, 10)
 title.BackgroundTransparency = 1
-title.Text = "❄ EXSUT CLUB | V68"
+title.Text = "❄ EXSUT CLUB | V69"
 title.TextColor3 = Color3.fromRGB(0, 170, 255)
 title.Font = Enum.Font.GothamBlack
 title.TextSize = 20
 title.TextXAlignment = Enum.TextXAlignment.Left
-title.Position = UDim2.new(0, 15, 0, 0)
-title.Parent = topBar
+title.Parent = main
 
+-- Кнопка закрытия
 local closeBtn = Instance.new("TextButton")
 closeBtn.Size = UDim2.new(0, 35, 0, 35)
 closeBtn.Position = UDim2.new(1, -45, 0, 7)
@@ -583,7 +580,7 @@ closeBtn.Text = "✕"
 closeBtn.TextColor3 = Color3.new(1,1,1)
 closeBtn.Font = Enum.Font.GothamBold
 closeBtn.TextSize = 18
-closeBtn.Parent = topBar
+closeBtn.Parent = main
 Instance.new("UICorner", closeBtn).CornerRadius = UDim.new(0, 8)
 
 closeBtn.MouseButton1Click:Connect(function() 
@@ -596,9 +593,10 @@ openBtn.MouseButton1Click:Connect(function()
     openBtn.Visible = false
 end)
 
+-- Контентная часть (кнопки)
 local content = Instance.new("Frame", main)
-content.Size = UDim2.new(1, -20, 1, -150)
-content.Position = UDim2.new(0, 10, 0, 55)
+content.Size = UDim2.new(1, -20, 1, -230)
+content.Position = UDim2.new(0, 10, 0, 130)
 content.BackgroundTransparency = 1
 local layout = Instance.new("UIListLayout", content)
 layout.Padding = UDim.new(0, 6)
@@ -731,7 +729,7 @@ hopBtn.MouseButton1Click:Connect(function()
 end)
 
 -- ============================================================
--- ПРЯМОУГОЛЬНАЯ ПАНЕЛЬ ПРОФИЛЯ ВНИЗУ ОСНОВНОЙ ПАНЕЛИ
+-- ПРОФИЛЬ + TELEGRAM ВНИЗУ
 -- ============================================================
 local profilePanel = Instance.new("Frame", main)
 profilePanel.Name = "ProfilePanel"
@@ -809,4 +807,4 @@ LP:GetPropertyChangedSignal("DisplayName"):Connect(function()
     nameLabel.Text = LP.DisplayName .. " (@" .. LP.Name .. ")"
 end)
 
-print("✅ ExsutClub V68 загружен! Авто-смерть улучшена (поиск 0/40 + атрибуты + правый верх).")
+print("✅ ExsutClub V69 загружен! Авто-смерть по getBagCoinCount, анти-АФК каждые 10 сек, панель с иконкой и Telegram.")
