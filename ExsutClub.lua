@@ -1,8 +1,9 @@
 --====================================================================
---  ExsutClub | Script (V82 FIXED)
---  Фон rbxassetid://12136325688 реально виден | Панель не двигается
---  Автофарм собирает все монеты | Калькулятор за 5-10 раундов
---  Скорость: слайдер 5-100 + кнопки -5/+5
+--  ExsutClub | Script (V83 NEW YEAR EDITION)
+--  Фон: rbxassetid://1122334455 (Санта) — непрозрачный
+--  Новогодний стиль: сугробы, гирлянда, снег на фоне
+--  Режим «Снег» на карте | FOV-круг исправлен | Anti-Murderer 35 стадов
+--  Автофарм (все монеты), AutoDeath, AutoSwitch, курсоры, калькулятор
 --====================================================================
 if _G.ExsutClubLoaded then return end
 _G.ExsutClubLoaded = true
@@ -58,6 +59,8 @@ local CONFIG = {
     ProximityKnife = false,
     SprintWhenChased = false,
     AutoSave = true,
+    SnowOnMap = false,
+    SnowOnPanel = true,
 }
 
 local collected = {}
@@ -81,9 +84,13 @@ local isInLobbyCache = true
 local lastHrpPos = Vector3.new(0, 0, 0)
 local autoFarmToggleRef = nil
 local fovFrame = nil
+local fovStroke = nil
 local timerLabel = nil
 local tagGuis = {}
 local speedLabel = nil
+local snowEmitters = {}
+local panelSnowParts = {}
+local panelSnowGui = nil
 
 -- ============================================================
 -- УСИЛЕННАЯ ПРОВЕРКА ЛОББИ
@@ -712,7 +719,7 @@ RunService.RenderStepped:Connect(function()
 end)
 
 -- ============================================================
--- АВТОФАРМ (ИСПРАВЛЕНО: СБОР ВСЕХ МОНЕТ)
+-- АВТОФАРМ
 -- ============================================================
 task.spawn(function()
     while true do
@@ -823,10 +830,8 @@ task.spawn(function()
                 if c.Parent and not collected[c] then
                     local d = (c.Position - hrp.Position).Magnitude
                     local tooClose = false
-                    if CONFIG.FarmMode == "Safe" then
-                        for _, mpos in ipairs(murderers) do
-                            if (c.Position - mpos).Magnitude < 18 then tooClose = true; break end
-                        end
+                    for _, mpos in ipairs(murderers) do
+                        if (c.Position - mpos).Magnitude < 25 then tooClose = true; break end
                     end
                     if not tooClose and d < bestDist then bestDist = d; best = c end
                 end
@@ -932,18 +937,20 @@ RunService.Heartbeat:Connect(function()
     end
 end)
 
--- Anti-Murderer
+-- ============================================================
+-- ANTI-MURDERER (УСИЛЕННЫЙ: 35 СТАДОВ)
+-- ============================================================
 RunService.Heartbeat:Connect(function()
-    if not CONFIG.AntiMurderer or (CONFIG.AutoFarm and not isInLobbyCache) then return end
+    if not CONFIG.AntiMurderer then return end
     local now = tick()
-    if now - antiMurdererCooldown < 0.4 or detectRole(LP) ~= "Innocent" then return end
+    if now - antiMurdererCooldown < 0.25 or detectRole(LP) ~= "Innocent" then return end
     for _, plr in ipairs(Players:GetPlayers()) do
         if plr ~= LP and plr.Character and detectRole(plr) == "Murderer" then
             local myHrp = LP.Character and LP.Character:FindFirstChild("HumanoidRootPart")
             local murderHrp = plr.Character:FindFirstChild("HumanoidRootPart")
-            if myHrp and murderHrp and (myHrp.Position - murderHrp.Position).Magnitude < 15 then
+            if myHrp and murderHrp and (myHrp.Position - murderHrp.Position).Magnitude < 35 then
                 antiMurdererCooldown = now
-                myHrp.CFrame = myHrp.CFrame + (myHrp.Position - murderHrp.Position).Unit * 8
+                myHrp.CFrame = myHrp.CFrame + (myHrp.Position - murderHrp.Position).Unit * 20
                 currentTarget = nil
                 stopFarmMovement()
             end
@@ -952,13 +959,13 @@ RunService.Heartbeat:Connect(function()
 end)
 
 -- ============================================================
--- FOV-КРУГ
+-- FOV-КРУГ (ИСПРАВЛЕНО: ZINDEX 100, РАБОТАЕТ ВСЕГДА)
 -- ============================================================
 task.spawn(function()
     while true do
-        task.wait(0.5)
+        task.wait(0.3)
         if CONFIG.FOVEnabled then
-            if not fovFrame then
+            if not fovFrame or not fovFrame.Parent then
                 local pgui = LP:FindFirstChild("PlayerGui")
                 if pgui then
                     fovFrame = Instance.new("Frame")
@@ -966,20 +973,83 @@ task.spawn(function()
                     fovFrame.Size = UDim2.new(0, CONFIG.FOVSize, 0, CONFIG.FOVSize)
                     fovFrame.Position = UDim2.new(0.5, -CONFIG.FOVSize / 2, 0.5, -CONFIG.FOVSize / 2)
                     fovFrame.BackgroundTransparency = 1
+                    fovFrame.ZIndex = 100
                     fovFrame.Parent = pgui
                     Instance.new("UICorner", fovFrame).CornerRadius = UDim.new(1, 0)
-                    local stroke = Instance.new("UIStroke", fovFrame)
-                    stroke.Color = CONFIG.FOVColor
-                    stroke.Transparency = CONFIG.FOVTransparency
-                    stroke.Thickness = 2
+                    fovStroke = Instance.new("UIStroke", fovFrame)
+                    fovStroke.Color = CONFIG.FOVColor
+                    fovStroke.Transparency = CONFIG.FOVTransparency
+                    fovStroke.Thickness = 2
                 end
             end
             if fovFrame then
                 fovFrame.Size = UDim2.new(0, CONFIG.FOVSize, 0, CONFIG.FOVSize)
                 fovFrame.Position = UDim2.new(0.5, -CONFIG.FOVSize / 2, 0.5, -CONFIG.FOVSize / 2)
+                if fovStroke then
+                    fovStroke.Color = CONFIG.FOVColor
+                    fovStroke.Transparency = CONFIG.FOVTransparency
+                end
             end
         elseif fovFrame then
-            fovFrame:Destroy(); fovFrame = nil
+            fovFrame:Destroy()
+            fovFrame = nil
+            fovStroke = nil
+        end
+    end
+end)
+
+-- ============================================================
+-- СНЕГ НА КАРТЕ (РЕЖИМ «СНЕГ»)
+-- ============================================================
+local function createSnowEmitter()
+    local char = LP.Character
+    local hrp = char and char:FindFirstChild("HumanoidRootPart")
+    if not hrp then return end
+    if snowEmitters[hrp] then return end
+    local part = Instance.new("Part")
+    part.Name = "ExsutSnowPart"
+    part.Size = Vector3.new(60, 1, 60)
+    part.Position = hrp.Position + Vector3.new(0, 25, 0)
+    part.Anchored = true
+    part.CanCollide = false
+    part.Transparency = 1
+    part.Parent = workspace
+    local emitter = Instance.new("ParticleEmitter")
+    emitter.Texture = "rbxasset://textures/particles/smoke_main.dds"
+    emitter.Color = ColorSequence.new(Color3.fromRGB(255, 255, 255))
+    emitter.Size = NumberSequence.new(0.6)
+    emitter.Transparency = NumberSequence.new(0.2)
+    emitter.Lifetime = NumberRange.new(3, 6)
+    emitter.Rate = 80
+    emitter.Speed = NumberRange.new(3, 6)
+    emitter.SpreadAngle = Vector2.new(30, 30)
+    emitter.Acceleration = Vector3.new(0, -2, 0)
+    emitter.Parent = part
+    snowEmitters[hrp] = part
+end
+
+task.spawn(function()
+    while true do
+        task.wait(1)
+        if CONFIG.SnowOnMap then
+            createSnowEmitter()
+            local char = LP.Character
+            local hrp = char and char:FindFirstChild("HumanoidRootPart")
+            if hrp then
+                for h, part in pairs(snowEmitters) do
+                    if h == hrp and part.Parent then
+                        part.Position = hrp.Position + Vector3.new(0, 25, 0)
+                    elseif h ~= hrp then
+                        part:Destroy()
+                        snowEmitters[h] = nil
+                    end
+                end
+            end
+        else
+            for h, part in pairs(snowEmitters) do
+                if part and part.Parent then part:Destroy() end
+                snowEmitters[h] = nil
+            end
         end
     end
 end)
@@ -1001,7 +1071,7 @@ if CONFIG.AutoSave then
 end
 
 --============================================================
--- UI V82 (ФОН ВНУТРИ ПАНЕЛИ, НЕ ДВИГАЕТСЯ)
+-- UI V83 (НОВОГОДНИЙ СТИЛЬ, СУГРОБЫ, ГИРЛЯНДА, ФОН САНТА)
 --============================================================
 local gui = Instance.new("ScreenGui")
 gui.Name = "ExsutClubUI"
@@ -1013,17 +1083,19 @@ local openBtn = Instance.new("TextButton")
 openBtn.Name = "OpenBtn"
 openBtn.Size = UDim2.new(0, 170, 0, 42)
 openBtn.Position = UDim2.new(0, 15, 0.5, -21)
-openBtn.BackgroundColor3 = Color3.fromRGB(20, 15, 25)
-openBtn.BackgroundTransparency = 0.2
+openBtn.BackgroundColor3 = Color3.fromRGB(25, 15, 20)
+openBtn.BackgroundTransparency = 0.15
 openBtn.Text = "ExsutClub | Script"
-openBtn.TextColor3 = Color3.fromRGB(255, 50, 50)
+openBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
 openBtn.Font = Enum.Font.GothamBlack
 openBtn.TextSize = 14
 openBtn.Visible = true
 openBtn.Active = true
 openBtn.Parent = gui
 Instance.new("UICorner", openBtn).CornerRadius = UDim.new(0, 8)
-Instance.new("UIStroke", openBtn).Color = Color3.fromRGB(255, 50, 50)
+local openStroke = Instance.new("UIStroke", openBtn)
+openStroke.Color = Color3.fromRGB(255, 50, 50)
+openStroke.Thickness = 2
 
 local draggingBtn = false
 local dragStartBtn, startPosBtn
@@ -1046,10 +1118,10 @@ end)
 
 local main = Instance.new("Frame")
 main.Name = "MainFrame"
-main.Size = UDim2.new(0, 620, 0, 460)
-main.Position = UDim2.new(0.5, -310, 0.5, -230)
-main.BackgroundColor3 = Color3.fromRGB(18, 20, 30)
-main.BackgroundTransparency = 0.25
+main.Size = UDim2.new(0, 620, 0, 480)
+main.Position = UDim2.new(0.5, -310, 0.5, -240)
+main.BackgroundColor3 = Color3.fromRGB(18, 15, 25)
+main.BackgroundTransparency = 0.05
 main.Active = true
 main.Draggable = false
 main.ClipsDescendants = true
@@ -1057,23 +1129,101 @@ main.Visible = false
 main.Parent = gui
 Instance.new("UICorner", main).CornerRadius = UDim.new(0, 14)
 Instance.new("UIStroke", main).Color = Color3.fromRGB(255, 50, 50)
+Instance.new("UIStroke", main).Thickness = 2
 
+-- ФОН САНТА (НЕПРОЗРАЧНЫЙ)
 local bgMain = Instance.new("ImageLabel")
 bgMain.Name = "Background"
 bgMain.Size = UDim2.new(1, 0, 1, 0)
-bgMain.BackgroundTransparency = 1
-bgMain.Image = "rbxassetid://12136325688"
-bgMain.ImageTransparency = 0.35
+bgMain.BackgroundTransparency = 0
+bgMain.BackgroundColor3 = Color3.fromRGB(10, 10, 20)
+bgMain.Image = "rbxassetid://1122334455"
+bgMain.ImageTransparency = 0.05
 bgMain.ScaleType = Enum.ScaleType.Crop
 bgMain.ZIndex = 1
 bgMain.Parent = main
 Instance.new("UICorner", bgMain).CornerRadius = UDim.new(0, 14)
 
+-- СНЕГ НА ФОНЕ ПАНЕЛИ
+panelSnowGui = Instance.new("Frame")
+panelSnowGui.Name = "PanelSnow"
+panelSnowGui.Size = UDim2.new(1, 0, 1, 0)
+panelSnowGui.BackgroundTransparency = 1
+panelSnowGui.ZIndex = 2
+panelSnowGui.Parent = main
+panelSnowGui.ClipsDescendants = true
+
+task.spawn(function()
+    while true do
+        task.wait(0.1)
+        if CONFIG.SnowOnPanel and main.Visible then
+            if #panelSnowParts < 40 then
+                local dot = Instance.new("Frame")
+                dot.Size = UDim2.new(0, 3, 0, 3)
+                dot.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+                dot.BackgroundTransparency = 0.3
+                dot.Position = UDim2.new(math.random(), 0, 0, -10)
+                dot.ZIndex = 2
+                dot.Parent = panelSnowGui
+                Instance.new("UICorner", dot).CornerRadius = UDim.new(1, 0)
+                table.insert(panelSnowParts, dot)
+                task.spawn(function()
+                    while dot.Parent do
+                        task.wait(0.05)
+                        local p = dot.Position
+                        dot.Position = UDim2.new(p.X.Scale, p.X.Offset, p.Y.Scale, p.Y.Offset + 3)
+                        if dot.Position.Y.Offset > main.AbsoluteSize.Y then
+                            dot.Position = UDim2.new(math.random(), 0, 0, -10)
+                        end
+                    end
+                end)
+            end
+        else
+            for _, d in ipairs(panelSnowParts) do
+                if d.Parent then d:Destroy() end
+            end
+            panelSnowParts = {}
+        end
+    end
+end)
+
+-- ГИРЛЯНДА (ОГОНЬКИ СВЕРХУ)
+local garland = Instance.new("Frame")
+garland.Name = "Garland"
+garland.Size = UDim2.new(1, 0, 0, 6)
+garland.Position = UDim2.new(0, 0, 0, 42)
+garland.BackgroundTransparency = 1
+garland.ZIndex = 3
+garland.Parent = main
+
+for i = 1, 20 do
+    local light = Instance.new("Frame")
+    light.Size = UDim2.new(0, 8, 0, 8)
+    light.Position = UDim2.new(i / 20, -4, 0, -4)
+    light.BackgroundColor3 = (i % 2 == 0) and Color3.fromRGB(255, 50, 50) or Color3.fromRGB(255, 215, 0)
+    light.BackgroundTransparency = 0.1
+    light.ZIndex = 3
+    light.Parent = garland
+    Instance.new("UICorner", light).CornerRadius = UDim.new(1, 0)
+    Instance.new("UIStroke", light).Color = Color3.fromRGB(255, 255, 255)
+end
+
+-- СУГРОБЫ НА ПАНЕЛИ
+local snowBank = Instance.new("Frame")
+snowBank.Name = "SnowBank"
+snowBank.Size = UDim2.new(1, 0, 0, 12)
+snowBank.Position = UDim2.new(0, 0, 0, 0)
+snowBank.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+snowBank.BackgroundTransparency = 0.2
+snowBank.ZIndex = 3
+snowBank.Parent = main
+Instance.new("UICorner", snowBank).CornerRadius = UDim.new(1, 0)
+
 local topBar = Instance.new("Frame")
 topBar.Size = UDim2.new(1, 0, 0, 42)
 topBar.BackgroundColor3 = Color3.fromRGB(20, 18, 28)
 topBar.BackgroundTransparency = 0.35
-topBar.ZIndex = 2
+topBar.ZIndex = 4
 topBar.Parent = main
 Instance.new("UICorner", topBar).CornerRadius = UDim.new(0, 14)
 
@@ -1081,12 +1231,12 @@ local title = Instance.new("TextLabel")
 title.Size = UDim2.new(1, -80, 1, 0)
 title.Position = UDim2.new(0, 15, 0, 0)
 title.BackgroundTransparency = 1
-title.Text = "ExsutClub | Script"
+title.Text = "❄ ExsutClub | Script ❄"
 title.TextColor3 = Color3.fromRGB(255, 255, 255)
 title.Font = Enum.Font.GothamBold
 title.TextSize = 16
 title.TextXAlignment = Enum.TextXAlignment.Left
-title.ZIndex = 3
+title.ZIndex = 5
 title.Parent = topBar
 
 local closeBtn = Instance.new("TextButton")
@@ -1097,7 +1247,7 @@ closeBtn.Text = "✕"
 closeBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
 closeBtn.Font = Enum.Font.GothamBold
 closeBtn.TextSize = 14
-closeBtn.ZIndex = 3
+closeBtn.ZIndex = 5
 closeBtn.Parent = topBar
 Instance.new("UICorner", closeBtn).CornerRadius = UDim.new(0, 6)
 
@@ -1105,11 +1255,11 @@ closeBtn.MouseButton1Click:Connect(function() main.Visible = false; openBtn.Visi
 openBtn.MouseButton1Click:Connect(function() main.Visible = true; openBtn.Visible = false end)
 
 local sidebar = Instance.new("Frame")
-sidebar.Size = UDim2.new(0, 150, 1, -112)
+sidebar.Size = UDim2.new(0, 150, 1, -122)
 sidebar.Position = UDim2.new(0, 0, 0, 42)
 sidebar.BackgroundColor3 = Color3.fromRGB(20, 18, 28)
 sidebar.BackgroundTransparency = 0.3
-sidebar.ZIndex = 2
+sidebar.ZIndex = 4
 sidebar.Parent = main
 Instance.new("UICorner", sidebar).CornerRadius = UDim.new(0, 10)
 
@@ -1120,10 +1270,10 @@ sidebarLayout.Parent = sidebar
 Instance.new("UIPadding", sidebar).PaddingTop = UDim.new(0, 10)
 
 local content = Instance.new("Frame")
-content.Size = UDim2.new(1, -160, 1, -120)
+content.Size = UDim2.new(1, -160, 1, -130)
 content.Position = UDim2.new(0, 150, 0, 42)
 content.BackgroundTransparency = 1
-content.ZIndex = 2
+content.ZIndex = 4
 content.Parent = main
 Instance.new("UIPadding", content).PaddingLeft = UDim.new(0, 10)
 Instance.new("UIPadding", content).PaddingTop = UDim.new(0, 5)
@@ -1141,7 +1291,7 @@ local function createTab(name, icon, pageName)
     btn.Font = Enum.Font.GothamBold
     btn.TextSize = 12
     btn.TextXAlignment = Enum.TextXAlignment.Left
-    btn.ZIndex = 3
+    btn.ZIndex = 5
     btn.Parent = sidebar
     Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 8)
     Instance.new("UIPadding", btn).PaddingLeft = UDim.new(0, 10)
@@ -1166,7 +1316,7 @@ local function createPage(name)
     frame.AutomaticCanvasSize = Enum.AutomaticSize.Y
     frame.ScrollBarThickness = 3
     frame.ScrollBarImageColor3 = Color3.fromRGB(255, 50, 50)
-    frame.ZIndex = 3
+    frame.ZIndex = 5
     frame.Parent = content
     Instance.new("UIListLayout", frame).Padding = UDim.new(0, 6)
     pages[name] = frame
@@ -1196,6 +1346,7 @@ local function createToggle(parent, text, defaultState, callback)
     frame.Size = UDim2.new(1, -10, 0, 38)
     frame.BackgroundColor3 = Color3.fromRGB(28, 20, 24)
     frame.BackgroundTransparency = 0.25
+    frame.ZIndex = 6
     Instance.new("UICorner", frame).CornerRadius = UDim.new(0, 8)
     local lbl = Instance.new("TextLabel", frame)
     lbl.Size = UDim2.new(1, -70, 1, 0)
@@ -1206,17 +1357,20 @@ local function createToggle(parent, text, defaultState, callback)
     lbl.Font = Enum.Font.Gotham
     lbl.TextSize = 13
     lbl.TextXAlignment = Enum.TextXAlignment.Left
+    lbl.ZIndex = 7
     local btn = Instance.new("TextButton", frame)
     btn.Size = UDim2.new(0, 44, 0, 22)
     btn.Position = UDim2.new(1, -54, 0.5, -11)
     btn.BackgroundColor3 = defaultState and Color3.fromRGB(255, 50, 50) or Color3.fromRGB(50, 45, 50)
     btn.Text = ""
+    btn.ZIndex = 7
     btn.Parent = frame
     Instance.new("UICorner", btn).CornerRadius = UDim.new(1, 0)
     local circle = Instance.new("Frame", btn)
     circle.Size = UDim2.new(0, 16, 0, 16)
     circle.Position = defaultState and UDim2.new(1, -18, 0.5, -8) or UDim2.new(0, 2, 0.5, -8)
     circle.BackgroundColor3 = Color3.new(1, 1, 1)
+    circle.ZIndex = 8
     Instance.new("UICorner", circle).CornerRadius = UDim.new(1, 0)
     local state = defaultState
     btn.MouseButton1Click:Connect(function()
@@ -1236,6 +1390,7 @@ local function createButton(parent, text, callback)
     btn.TextColor3 = Color3.fromRGB(255, 255, 255)
     btn.Font = Enum.Font.GothamBold
     btn.TextSize = 13
+    btn.ZIndex = 6
     Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 8)
     btn.MouseButton1Click:Connect(callback)
 end
@@ -1246,6 +1401,7 @@ local function createSlider(parent, text, min, max, default, callback, step)
     frame.Size = UDim2.new(1, -10, 0, 52)
     frame.BackgroundColor3 = Color3.fromRGB(28, 20, 24)
     frame.BackgroundTransparency = 0.25
+    frame.ZIndex = 6
     Instance.new("UICorner", frame).CornerRadius = UDim.new(0, 8)
     local lbl = Instance.new("TextLabel", frame)
     lbl.Size = UDim2.new(1, -20, 0, 20)
@@ -1256,19 +1412,23 @@ local function createSlider(parent, text, min, max, default, callback, step)
     lbl.Font = Enum.Font.GothamBold
     lbl.TextSize = 12
     lbl.TextXAlignment = Enum.TextXAlignment.Left
+    lbl.ZIndex = 7
     local bar = Instance.new("Frame", frame)
     bar.Size = UDim2.new(1, -20, 0, 6)
     bar.Position = UDim2.new(0, 10, 0, 32)
     bar.BackgroundColor3 = Color3.fromRGB(60, 50, 55)
+    bar.ZIndex = 7
     Instance.new("UICorner", bar).CornerRadius = UDim.new(1, 0)
     local fill = Instance.new("Frame", bar)
     fill.Size = UDim2.new((default - min) / (max - min), 0, 1, 0)
     fill.BackgroundColor3 = Color3.fromRGB(255, 50, 50)
+    fill.ZIndex = 8
     Instance.new("UICorner", fill).CornerRadius = UDim.new(1, 0)
     local knob = Instance.new("Frame", bar)
     knob.Size = UDim2.new(0, 14, 0, 14)
     knob.Position = UDim2.new((default - min) / (max - min), -7, 0.5, -7)
     knob.BackgroundColor3 = Color3.new(1, 1, 1)
+    knob.ZIndex = 9
     Instance.new("UICorner", knob).CornerRadius = UDim.new(1, 0)
     local dragging = false
     bar.InputBegan:Connect(function(input)
@@ -1295,6 +1455,7 @@ local function createModeSelector(parent)
     frame.Size = UDim2.new(1, -10, 0, 68)
     frame.BackgroundColor3 = Color3.fromRGB(28, 20, 24)
     frame.BackgroundTransparency = 0.25
+    frame.ZIndex = 6
     Instance.new("UICorner", frame).CornerRadius = UDim.new(0, 8)
     local lbl = Instance.new("TextLabel", frame)
     lbl.Size = UDim2.new(1, -20, 0, 20)
@@ -1305,6 +1466,7 @@ local function createModeSelector(parent)
     lbl.Font = Enum.Font.GothamBold
     lbl.TextSize = 12
     lbl.TextXAlignment = Enum.TextXAlignment.Left
+    lbl.ZIndex = 7
     local btn = Instance.new("TextButton", frame)
     btn.Size = UDim2.new(1, -20, 0, 26)
     btn.Position = UDim2.new(0, 10, 0, 32)
@@ -1313,6 +1475,7 @@ local function createModeSelector(parent)
     btn.TextColor3 = Color3.fromRGB(255, 255, 255)
     btn.Font = Enum.Font.GothamBold
     btn.TextSize = 12
+    btn.ZIndex = 7
     Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 6)
     local modes = {"Classic", "LevelFarm", "CoinsOnly", "Safe"}
     local idx = 1
@@ -1365,6 +1528,7 @@ local speedFrame = Instance.new("Frame", pageFarm)
 speedFrame.Size = UDim2.new(1, -10, 0, 52)
 speedFrame.BackgroundColor3 = Color3.fromRGB(28, 20, 24)
 speedFrame.BackgroundTransparency = 0.25
+speedFrame.ZIndex = 6
 Instance.new("UICorner", speedFrame).CornerRadius = UDim.new(0, 8)
 
 speedLabel = Instance.new("TextLabel", speedFrame)
@@ -1376,6 +1540,7 @@ speedLabel.TextColor3 = Color3.fromRGB(230, 230, 230)
 speedLabel.Font = Enum.Font.GothamBold
 speedLabel.TextSize = 13
 speedLabel.TextXAlignment = Enum.TextXAlignment.Left
+speedLabel.ZIndex = 7
 
 local minusBtn = Instance.new("TextButton", speedFrame)
 minusBtn.Size = UDim2.new(0, 30, 0, 22)
@@ -1385,6 +1550,7 @@ minusBtn.Text = "-5"
 minusBtn.TextColor3 = Color3.new(1, 1, 1)
 minusBtn.Font = Enum.Font.GothamBold
 minusBtn.TextSize = 12
+minusBtn.ZIndex = 7
 Instance.new("UICorner", minusBtn).CornerRadius = UDim.new(0, 6)
 
 local plusBtn = Instance.new("TextButton", speedFrame)
@@ -1395,23 +1561,27 @@ plusBtn.Text = "+5"
 plusBtn.TextColor3 = Color3.new(1, 1, 1)
 plusBtn.Font = Enum.Font.GothamBold
 plusBtn.TextSize = 12
+plusBtn.ZIndex = 7
 Instance.new("UICorner", plusBtn).CornerRadius = UDim.new(0, 6)
 
 local bar = Instance.new("Frame", speedFrame)
 bar.Size = UDim2.new(1, -20, 0, 6)
 bar.Position = UDim2.new(0, 10, 0, 38)
 bar.BackgroundColor3 = Color3.fromRGB(60, 50, 55)
+bar.ZIndex = 7
 Instance.new("UICorner", bar).CornerRadius = UDim.new(1, 0)
 
 local fill = Instance.new("Frame", bar)
 fill.Size = UDim2.new((CONFIG.Speed - 5) / 95, 0, 1, 0)
 fill.BackgroundColor3 = Color3.fromRGB(255, 50, 50)
+fill.ZIndex = 8
 Instance.new("UICorner", fill).CornerRadius = UDim.new(1, 0)
 
 local knob = Instance.new("Frame", bar)
 knob.Size = UDim2.new(0, 14, 0, 14)
 knob.Position = UDim2.new((CONFIG.Speed - 5) / 95, -7, 0.5, -7)
 knob.BackgroundColor3 = Color3.new(1, 1, 1)
+knob.ZIndex = 9
 Instance.new("UICorner", knob).CornerRadius = UDim.new(1, 0)
 
 local function setSpeed(val)
@@ -1442,13 +1612,12 @@ end)
 createToggle(pageFarm, "Auto Death (40)", CONFIG.AutoDeath, function(s) CONFIG.AutoDeath = s end)
 createToggle(pageFarm, "Anti-Murderer", CONFIG.AntiMurderer, function(s) CONFIG.AntiMurderer = s end)
 
--- ============================================================
--- КАЛЬКУЛЯТОР (ЗА 5–10 РАУНДОВ, С ОБНОВЛЕНИЕМ)
--- ============================================================
+-- Калькулятор
 local profitFrame = Instance.new("Frame", pageFarm)
 profitFrame.Size = UDim2.new(1, -10, 0, 170)
 profitFrame.BackgroundColor3 = Color3.fromRGB(28, 20, 24)
 profitFrame.BackgroundTransparency = 0.25
+profitFrame.ZIndex = 6
 Instance.new("UICorner", profitFrame).CornerRadius = UDim.new(0, 8)
 
 local profitTitle = Instance.new("TextLabel", profitFrame)
@@ -1460,6 +1629,7 @@ profitTitle.TextColor3 = Color3.fromRGB(255, 200, 50)
 profitTitle.Font = Enum.Font.GothamBold
 profitTitle.TextSize = 13
 profitTitle.TextXAlignment = Enum.TextXAlignment.Left
+profitTitle.ZIndex = 7
 
 local profitText = Instance.new("TextLabel", profitFrame)
 profitText.Size = UDim2.new(1, -20, 0, 100)
@@ -1471,6 +1641,7 @@ profitText.TextSize = 12
 profitText.TextXAlignment = Enum.TextXAlignment.Left
 profitText.TextYAlignment = Enum.TextYAlignment.Top
 profitText.TextWrapped = true
+profitText.ZIndex = 7
 
 local calcRoundsLabel = Instance.new("TextLabel", profitFrame)
 calcRoundsLabel.Size = UDim2.new(1, -20, 0, 20)
@@ -1481,22 +1652,26 @@ calcRoundsLabel.TextColor3 = Color3.fromRGB(200, 200, 200)
 calcRoundsLabel.Font = Enum.Font.GothamBold
 calcRoundsLabel.TextSize = 12
 calcRoundsLabel.TextXAlignment = Enum.TextXAlignment.Left
+calcRoundsLabel.ZIndex = 7
 
 local calcSliderBar = Instance.new("Frame", profitFrame)
 calcSliderBar.Size = UDim2.new(1, -20, 0, 6)
 calcSliderBar.Position = UDim2.new(0, 10, 0, 160)
 calcSliderBar.BackgroundColor3 = Color3.fromRGB(60, 50, 55)
+calcSliderBar.ZIndex = 7
 Instance.new("UICorner", calcSliderBar).CornerRadius = UDim.new(1, 0)
 
 local calcFill = Instance.new("Frame", calcSliderBar)
 calcFill.Size = UDim2.new((CONFIG.CalcRounds - 5) / 5, 0, 1, 0)
 calcFill.BackgroundColor3 = Color3.fromRGB(255, 50, 50)
+calcFill.ZIndex = 8
 Instance.new("UICorner", calcFill).CornerRadius = UDim.new(1, 0)
 
 local calcKnob = Instance.new("Frame", calcSliderBar)
 calcKnob.Size = UDim2.new(0, 14, 0, 14)
 calcKnob.Position = UDim2.new((CONFIG.CalcRounds - 5) / 5, -7, 0.5, -7)
 calcKnob.BackgroundColor3 = Color3.new(1, 1, 1)
+calcKnob.ZIndex = 9
 Instance.new("UICorner", calcKnob).CornerRadius = UDim.new(1, 0)
 
 local function updateProfitText()
@@ -1532,7 +1707,6 @@ UIS.InputChanged:Connect(function(input)
     end
 end)
 
--- Обновляем калькулятор при изменении лимита мешка
 createSlider(pageFarm, "💰 Монет за раунд (лимит мешка)", 10, 100, CONFIG.CoinsPerRound, function(val)
     CONFIG.CoinsPerRound = val
     updateProfitText()
@@ -1627,6 +1801,7 @@ end)
 local cursorGrid = Instance.new("Frame", pageCursors)
 cursorGrid.Size = UDim2.new(1, -10, 0, 520)
 cursorGrid.BackgroundTransparency = 1
+cursorGrid.ZIndex = 6
 local gridLayout = Instance.new("UIGridLayout", cursorGrid)
 gridLayout.CellSize = UDim2.new(0, 78, 0, 86)
 gridLayout.CellPadding = UDim2.new(0, 8, 0, 8)
@@ -1636,6 +1811,7 @@ for _, c in ipairs(CURSOR_LIST) do
     local btn = Instance.new("TextButton")
     btn.BackgroundColor3 = Color3.fromRGB(35, 25, 30)
     btn.Text = ""
+    btn.ZIndex = 7
     Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 8)
     local img = Instance.new("ImageLabel", btn)
     img.Size = UDim2.new(0, 52, 0, 52)
@@ -1643,6 +1819,7 @@ for _, c in ipairs(CURSOR_LIST) do
     img.BackgroundTransparency = 1
     img.Image = c.ID
     img.ScaleType = Enum.ScaleType.Fit
+    img.ZIndex = 8
     local lbl = Instance.new("TextLabel", btn)
     lbl.Size = UDim2.new(1, 0, 0, 18)
     lbl.Position = UDim2.new(0, 0, 1, -20)
@@ -1651,6 +1828,7 @@ for _, c in ipairs(CURSOR_LIST) do
     lbl.TextColor3 = Color3.fromRGB(220, 220, 220)
     lbl.Font = Enum.Font.Gotham
     lbl.TextSize = 10
+    lbl.ZIndex = 8
     btn.MouseButton1Click:Connect(function()
         applyCursor(c.ID)
     end)
@@ -1668,21 +1846,32 @@ task.spawn(function()
     end
 end)
 
--- Профиль
+-- Профиль (БЕЗ ЧЁРНОЙ ПОЛОСЫ, С СУГРОБАМИ)
 local profilePanel = Instance.new("Frame", main)
-profilePanel.Size = UDim2.new(1, 0, 0, 70)
-profilePanel.Position = UDim2.new(0, 0, 1, -70)
+profilePanel.Size = UDim2.new(1, -20, 0, 70)
+profilePanel.Position = UDim2.new(0.5, -main.Size.X.Offset / 2, 1, -76)
 profilePanel.BackgroundColor3 = Color3.fromRGB(15, 10, 14)
-profilePanel.BackgroundTransparency = 0.25
-profilePanel.ZIndex = 3
+profilePanel.BackgroundTransparency = 0.35
+profilePanel.ZIndex = 5
 profilePanel.Parent = main
 Instance.new("UICorner", profilePanel).CornerRadius = UDim.new(0, 14)
 Instance.new("UIStroke", profilePanel).Color = Color3.fromRGB(255, 50, 50)
+
+local snowBank2 = Instance.new("Frame", profilePanel)
+snowBank2.Size = UDim2.new(1, 0, 0, 8)
+snowBank2.Position = UDim2.new(0, 0, 0, -4)
+snowBank2.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+snowBank2.BackgroundTransparency = 0.2
+snowBank2.ZIndex = 6
+snowBank2.Parent = profilePanel
+Instance.new("UICorner", snowBank2).CornerRadius = UDim.new(1, 0)
 
 local avatarFrame = Instance.new("Frame", profilePanel)
 avatarFrame.Size = UDim2.new(0, 48, 0, 48)
 avatarFrame.Position = UDim2.new(0, 12, 0.5, -24)
 avatarFrame.BackgroundColor3 = Color3.fromRGB(30, 20, 25)
+avatarFrame.ZIndex = 7
+avatarFrame.Parent = profilePanel
 Instance.new("UICorner", avatarFrame).CornerRadius = UDim.new(1, 0)
 Instance.new("UIStroke", avatarFrame).Color = Color3.fromRGB(255, 50, 50)
 
@@ -1690,6 +1879,8 @@ local avatarImg = Instance.new("ImageLabel", avatarFrame)
 avatarImg.Size = UDim2.new(1, -6, 1, -6)
 avatarImg.Position = UDim2.new(0, 3, 0, 3)
 avatarImg.BackgroundTransparency = 1
+avatarImg.ZIndex = 8
+avatarImg.Parent = avatarFrame
 Instance.new("UICorner", avatarImg).CornerRadius = UDim.new(1, 0)
 
 task.spawn(function()
@@ -1708,6 +1899,8 @@ nameLabel.TextColor3 = Color3.fromRGB(255, 255, 255)
 nameLabel.Font = Enum.Font.GothamBold
 nameLabel.TextSize = 14
 nameLabel.TextXAlignment = Enum.TextXAlignment.Left
+nameLabel.ZIndex = 7
+nameLabel.Parent = profilePanel
 
 local statusLabel = Instance.new("TextLabel", profilePanel)
 statusLabel.Size = UDim2.new(1, -160, 0, 16)
@@ -1718,6 +1911,8 @@ statusLabel.TextColor3 = Color3.fromRGB(0, 255, 128)
 statusLabel.Font = Enum.Font.Gotham
 statusLabel.TextSize = 12
 statusLabel.TextXAlignment = Enum.TextXAlignment.Left
+statusLabel.ZIndex = 7
+statusLabel.Parent = profilePanel
 
 local tgLabel = Instance.new("TextLabel", profilePanel)
 tgLabel.Size = UDim2.new(0, 130, 0, 24)
@@ -1728,6 +1923,8 @@ tgLabel.TextColor3 = Color3.fromRGB(255, 50, 50)
 tgLabel.Font = Enum.Font.GothamBold
 tgLabel.TextSize = 13
 tgLabel.TextXAlignment = Enum.TextXAlignment.Right
+tgLabel.ZIndex = 7
+tgLabel.Parent = profilePanel
 tgLabel.MouseButton1Click:Connect(function()
     pcall(function() setclipboard("@ExsutClub") end)
 end)
@@ -1736,5 +1933,9 @@ LP:GetPropertyChangedSignal("DisplayName"):Connect(function()
     nameLabel.Text = LP.DisplayName .. " (@" .. LP.Name .. ")"
 end)
 
+-- Режим снега в настройках
+createToggle(pageSettings, "❄ Снег на карте (Snow)", CONFIG.SnowOnMap, function(s) CONFIG.SnowOnMap = s end)
+createToggle(pageSettings, "❄ Снег на панели (Panel Snow)", CONFIG.SnowOnPanel, function(s) CONFIG.SnowOnPanel = s end)
+
 pages["ESP"].Visible = true
-print("✅ ExsutClub V82 загружен! Фон внутри панели, панель не двигается, автофарм собирает все монеты, калькулятор за 5-10 раундов.")
+print("✅ ExsutClub V83 NEW YEAR загружен! Фон Санта 1122334455, сугробы, гирлянда, снег, FOV исправлен, Anti-Murderer 35 стадов.")
