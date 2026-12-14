@@ -1,8 +1,8 @@
 --============================================================
--- ExsutClub V69 | FULL
+-- ExsutClub V70 | FULL
 -- AutoFarm (рекурсивный, ближайшая монета, дистанция от мардера)
--- AutoDeath (getBagCoinCount >= AutoDeathBagLimit)
--- AntiAFK (прыжок каждые 10 сек) | Прямоугольная панель с иконкой и Telegram
+-- AutoDeath (ровно твой код) | AntiAFK (прыжок каждые 10 сек)
+-- Прямоугольная панель с иконкой, профилем и Telegram
 --============================================================
 if _G.ExsutClubLoaded then return end
 _G.ExsutClubLoaded = true
@@ -59,27 +59,35 @@ local function isInLobby()
 end
 
 -- ============================================================
--- ФУНКЦИЯ ПОДСЧЁТА МОНЕТ В МЕШКЕ (для авто-смерти)
+-- БЕЗОПАСНАЯ ФУНКЦИЯ ПОДСЧЁТА МОНЕТ (без ложных 40)
 -- ============================================================
 local function getBagCoinCount()
-    -- 1) Атрибуты на игроке
     local attr = LP:GetAttribute("BagCount") or LP:GetAttribute("Coins") or LP:GetAttribute("Bag") or LP:GetAttribute("CoinCount")
     if type(attr) == "number" then return attr end
-    -- 2) Атрибуты на персонаже
+
     local char = LP.Character
     if char then
         local a2 = char:GetAttribute("BagCount") or char:GetAttribute("Coins") or char:GetAttribute("Bag")
         if type(a2) == "number" then return a2 end
     end
-    -- 3) Текст "X/40" в PlayerGui
+
     local gui = LP:FindFirstChild("PlayerGui")
     if gui then
+        local cam = workspace.CurrentCamera
+        local screenW, screenH = 1920, 1080
+        if cam then
+            screenW = cam.ViewportSize.X
+            screenH = cam.ViewportSize.Y
+        end
         for _, v in ipairs(gui:GetDescendants()) do
             if v:IsA("TextLabel") then
                 local num = v.Text:match("^(%d+)%s*/%s*40$")
                 if num then
-                    local n = tonumber(num)
-                    if n then return n end
+                    local abs = v.AbsolutePosition
+                    if abs.X > screenW * 0.6 and abs.Y < screenH * 0.25 then
+                        local n = tonumber(num)
+                        if n then return n end
+                    end
                 end
             end
         end
@@ -447,7 +455,7 @@ task.spawn(function()
 end)
 
 -- ============================================================
--- АВТОСМЕРТЬ (ТОЧНО КАК ТЫ СКИНУЛ)
+-- АВТОСМЕРТЬ (РОВНО ТВОЙ КОД)
 -- ============================================================
 task.spawn(function()
     while true do
@@ -474,10 +482,8 @@ task.spawn(function()
             if char then
                 local hum = char:FindFirstChildOfClass("Humanoid")
                 if hum then
-                    -- Прыжок
                     hum:ChangeState(Enum.HumanoidStateType.Jumping)
                     task.wait(0.2)
-                    -- Небольшое движение
                     hum:Move(Vector3.new(math.random(-1,1), 0, math.random(-1,1)), Vector3.new(0,0,0))
                 end
             end
@@ -512,7 +518,7 @@ RunService.Heartbeat:Connect(function()
 end)
 
 --============================================================
--- UI: ПРЯМОУГОЛЬНАЯ ПАНЕЛЬ + ИКОНКА + ПРОФИЛЬ + TELEGRAM
+-- UI: ПРЯМОУГОЛЬНАЯ ПАНЕЛЬ + ЛОГОТИП + ПРОФИЛЬ + TELEGRAM
 --============================================================
 local gui = Instance.new("ScreenGui")
 gui.Name = "ExsutClubUI"
@@ -520,7 +526,6 @@ gui.ResetOnSpawn = false
 gui.IgnoreGuiInset = true
 gui.Parent = LP:WaitForChild("PlayerGui")
 
--- Кнопка открытия (круглая, по центру)
 local openBtn = Instance.new("TextButton")
 openBtn.Name = "OpenBtn"
 openBtn.Size = UDim2.new(0, 50, 0, 50)
@@ -548,7 +553,6 @@ local mainStroke = Instance.new("UIStroke", main)
 mainStroke.Color = Color3.fromRGB(0, 170, 255)
 mainStroke.Thickness = 2
 
--- Логотип ExsutClub (фото)
 local logo = Instance.new("ImageLabel")
 logo.Name = "Logo"
 logo.Size = UDim2.new(0, 120, 0, 120)
@@ -559,19 +563,17 @@ logo.ScaleType = Enum.ScaleType.Fit
 logo.ZIndex = 5
 logo.Parent = main
 
--- Заголовок
 local title = Instance.new("TextLabel")
 title.Size = UDim2.new(1, -80, 0, 30)
 title.Position = UDim2.new(0, 15, 0, 10)
 title.BackgroundTransparency = 1
-title.Text = "❄ EXSUT CLUB | V69"
+title.Text = "❄ EXSUT CLUB | V70"
 title.TextColor3 = Color3.fromRGB(0, 170, 255)
 title.Font = Enum.Font.GothamBlack
 title.TextSize = 20
 title.TextXAlignment = Enum.TextXAlignment.Left
 title.Parent = main
 
--- Кнопка закрытия
 local closeBtn = Instance.new("TextButton")
 closeBtn.Size = UDim2.new(0, 35, 0, 35)
 closeBtn.Position = UDim2.new(1, -45, 0, 7)
@@ -593,7 +595,6 @@ openBtn.MouseButton1Click:Connect(function()
     openBtn.Visible = false
 end)
 
--- Контентная часть (кнопки)
 local content = Instance.new("Frame", main)
 content.Size = UDim2.new(1, -20, 1, -230)
 content.Position = UDim2.new(0, 10, 0, 130)
@@ -807,4 +808,4 @@ LP:GetPropertyChangedSignal("DisplayName"):Connect(function()
     nameLabel.Text = LP.DisplayName .. " (@" .. LP.Name .. ")"
 end)
 
-print("✅ ExsutClub V69 загружен! Авто-смерть по getBagCoinCount, анти-АФК каждые 10 сек, панель с иконкой и Telegram.")
+print("✅ ExsutClub V70 загружен! Автосмерть ровно твой код, анти-АФК 10 сек, панель с иконкой и Telegram.")
