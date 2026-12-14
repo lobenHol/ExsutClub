@@ -1,9 +1,7 @@
 --====================================================================
---  ExsutClub | Script (V83 NEW YEAR EDITION)
---  Фон: rbxassetid://1122334455 (Санта) — непрозрачный
---  Новогодний стиль: сугробы, гирлянда, снег на фоне
---  Режим «Снег» на карте | FOV-круг исправлен | Anti-Murderer 35 стадов
---  Автофарм (все монеты), AutoDeath, AutoSwitch, курсоры, калькулятор
+--  ExsutClub | Script (V85 CHECKED & FIXED)
+--  Исправлены: Leaderboard, ProfilePanel, CursorPreview, CursorOverlay,
+--  ZIndex гирлянды/сугробов, SnowOnMap в лобби
 --====================================================================
 if _G.ExsutClubLoaded then return end
 _G.ExsutClubLoaded = true
@@ -61,6 +59,8 @@ local CONFIG = {
     AutoSave = true,
     SnowOnMap = false,
     SnowOnPanel = true,
+    CursorType = "dot",
+    CursorColor = Color3.fromRGB(255, 255, 255),
 }
 
 local collected = {}
@@ -91,6 +91,11 @@ local speedLabel = nil
 local snowEmitters = {}
 local panelSnowParts = {}
 local panelSnowGui = nil
+local leaderboardData = {}
+local leaderboardUI = nil
+local cursorPreview = nil
+local cursorOverlay = nil
+local farmDisabledByLobby = false
 
 -- ============================================================
 -- УСИЛЕННАЯ ПРОВЕРКА ЛОББИ
@@ -180,6 +185,60 @@ local function getBagCoinCount()
     end
     return 0
 end
+
+-- ============================================================
+-- ТАБЛИЦА ЛИДЕРОВ (ИСПРАВЛЕНО: ВЫЗОВ ПРИ СБОРЕ)
+-- ============================================================
+local function loadLeaderboard()
+    local ok, data = pcall(function()
+        if readfile then
+            local raw = readfile("ExsutClub_Leaderboard.json")
+            if raw and raw ~= "" then return HttpService:JSONDecode(raw) end
+        end
+        return nil
+    end)
+    if ok and type(data) == "table" then
+        leaderboardData = data
+    else
+        leaderboardData = {}
+    end
+end
+
+local function saveLeaderboard()
+    pcall(function()
+        if writefile then
+            writefile("ExsutClub_Leaderboard.json", HttpService:JSONEncode(leaderboardData))
+        end
+    end)
+end
+
+local function updateLeaderboardEntry(name, coins)
+    if not leaderboardData[name] then leaderboardData[name] = 0 end
+    leaderboardData[name] = leaderboardData[name] + coins
+    saveLeaderboard()
+end
+
+loadLeaderboard()
+
+local function getTop10()
+    local arr = {}
+    for name, coins in pairs(leaderboardData) do
+        table.insert(arr, {Name = name, Coins = coins})
+    end
+    table.sort(arr, function(a, b) return a.Coins > b.Coins end)
+    local top = {}
+    for i = 1, math.min(10, #arr) do
+        top[i] = arr[i]
+    end
+    return top
+end
+
+task.spawn(function()
+    while true do
+        task.wait(3600)
+        saveLeaderboard()
+    end
+end)
 
 -- ============================================================
 -- ДВИЖЕНИЕ
@@ -332,6 +391,7 @@ task.spawn(function()
             if lobby then
                 if CONFIG.AutoFarm and CONFIG.AutoFarmAutoSwitch then
                     CONFIG.AutoFarm = false
+                    farmDisabledByLobby = true
                     updateAutoFarmUI(false)
                 end
                 stopFarmMovement()
@@ -347,15 +407,18 @@ task.spawn(function()
                         end
                         stopFarmMovement()
                         currentTarget = nil
+                        updateLeaderboardEntry(LP.Name, count)
                         if hum and hum.Health > 0 then hum.Health = 0 end
                         task.wait(3)
                         collected = {}
                     end
-                elseif count == 0 and CONFIG.AutoFarmAutoSwitch and not waitingForBagReset then
+                elseif count == 0 and CONFIG.AutoFarmAutoSwitch then
                     if not CONFIG.AutoFarm then
                         CONFIG.AutoFarm = true
+                        farmDisabledByLobby = false
                         updateAutoFarmUI(true)
                     end
+                    waitingForBagReset = false
                 end
             end
         end
@@ -719,7 +782,7 @@ RunService.RenderStepped:Connect(function()
 end)
 
 -- ============================================================
--- АВТОФАРМ
+-- АВТОФАРМ (ИГНОР МОНЕТ РЯДОМ С МАРДЕРОМ)
 -- ============================================================
 task.spawn(function()
     while true do
@@ -732,70 +795,6 @@ task.spawn(function()
                 continue
             end
 
-            if CONFIG.FarmMode == "LevelFarm" and levelFarmActive then
-                local myRole = detectRole(LP)
-                local char = LP.Character
-                local hum = char and char:FindFirstChildOfClass("Humanoid")
-                if not char or not hum or hum.Health <= 0 then
-                    levelFarmActive = false; stopFarmMovement(); task.wait(0.5); continue
-                end
-                if myRole == "Murderer" then
-                    local myHrp = char:FindFirstChild("HumanoidRootPart")
-                    local killed = false
-                    for _, plr in ipairs(Players:GetPlayers()) do
-                        if plr ~= LP and plr.Character then
-                            local thrp = plr.Character:FindFirstChild("HumanoidRootPart")
-                            if thrp and myHrp and (thrp.Position - myHrp.Position).Magnitude < CONFIG.LevelFarmKillRange then
-                                local knife = nil
-                                for _, tool in ipairs(char:GetChildren()) do
-                                    if tool:IsA("Tool") and tool.Name:lower():find("knife") then knife = tool; break end
-                                end
-                                if knife then pcall(function() knife:Activate() end); killed = true end
-                            end
-                        end
-                    end
-                    if not killed then
-                        local nearestPlr, nearestDist = nil, math.huge
-                        for _, plr in ipairs(Players:GetPlayers()) do
-                            if plr ~= LP and plr.Character then
-                                local thrp = plr.Character:FindFirstChild("HumanoidRootPart")
-                                if thrp and myHrp then
-                                    local d = (thrp.Position - myHrp.Position).Magnitude
-                                    if d < nearestDist then nearestDist = d; nearestPlr = thrp end
-                                end
-                            end
-                        end
-                        if nearestPlr and myHrp then updateFarmMovement(nearestPlr.Position) end
-                    else
-                        stopFarmMovement()
-                    end
-                    task.wait(0.1); continue
-                elseif myRole == "Sheriff" then
-                    local murderer = nil
-                    for _, plr in ipairs(Players:GetPlayers()) do
-                        if plr ~= LP and plr.Character and detectRole(plr) == "Murderer" then murderer = plr.Character; break end
-                    end
-                    if murderer then
-                        local myHrp = char:FindFirstChild("HumanoidRootPart")
-                        local murderHrp = murderer:FindFirstChild("HumanoidRootPart")
-                        if myHrp and murderHrp then
-                            local gun = nil
-                            for _, tool in ipairs(char:GetChildren()) do
-                                if tool:IsA("Tool") and (tool.Name:lower():find("gun") or tool.Name:lower():find("revolver")) then gun = tool; break end
-                            end
-                            if gun then
-                                workspace.CurrentCamera.CFrame = CFrame.new(workspace.CurrentCamera.CFrame.Position, murderHrp.Position)
-                                pcall(function() gun:Activate() end)
-                            end
-                        end
-                    end
-                    stopFarmMovement(); task.wait(0.2); continue
-                else
-                    if hum then hum.Health = 0 end
-                    task.wait(3); collected = {}; levelFarmActive = false; continue
-                end
-            end
-
             local char = LP.Character
             local hrp = char and char:FindFirstChild("HumanoidRootPart")
             local hum = char and char:FindFirstChildOfClass("Humanoid")
@@ -806,9 +805,6 @@ task.spawn(function()
 
             refreshCoinCache(false)
             if #coinCache == 0 then
-                if CONFIG.FarmMode == "LevelFarm" and CONFIG.AutoDeath and getBagCoinCount() >= CONFIG.AutoDeathBagLimit then
-                    levelFarmActive = true
-                end
                 stopFarmMovement(); task.wait(0.25); continue
             end
 
@@ -818,6 +814,22 @@ task.spawn(function()
                     local mhrp = plr.Character:FindFirstChild("HumanoidRootPart")
                     if mhrp then table.insert(murderers, mhrp.Position) end
                 end
+            end
+
+            local myDistToMurderer = math.huge
+            for _, mpos in ipairs(murderers) do
+                local d = (mpos - hrp.Position).Magnitude
+                if d < myDistToMurderer then myDistToMurderer = d end
+            end
+            if myDistToMurderer < 40 then
+                currentTarget = nil
+                stopFarmMovement()
+                if myDistToMurderer < 25 and murderers[1] then
+                    local escapeDir = (hrp.Position - murderers[1]).Unit
+                    hrp.CFrame = hrp.CFrame + escapeDir * 20
+                end
+                task.wait(0.15)
+                continue
             end
 
             if currentTarget and (not currentTarget.Parent or collected[currentTarget]) then
@@ -831,7 +843,7 @@ task.spawn(function()
                     local d = (c.Position - hrp.Position).Magnitude
                     local tooClose = false
                     for _, mpos in ipairs(murderers) do
-                        if (c.Position - mpos).Magnitude < 25 then tooClose = true; break end
+                        if (c.Position - mpos).Magnitude < 30 then tooClose = true; break end
                     end
                     if not tooClose and d < bestDist then bestDist = d; best = c end
                 end
@@ -862,6 +874,7 @@ task.spawn(function()
                     stopFarmMovement()
                     task.wait(0.08)
                     collected[currentTarget] = true
+                    updateLeaderboardEntry(LP.Name, 1)
                     currentTarget = nil
                     lastCoinScan = 0
                     refreshCoinCache(true)
@@ -883,9 +896,7 @@ task.spawn(function()
     end
 end)
 
--- ============================================================
--- ANTI-AFK
--- ============================================================
+-- ANTI-AFK / ANTI-KNOCKBACK / ANTI-MURDERER
 LP.Idled:Connect(function()
     if CONFIG.AntiAFK then
         pcall(function()
@@ -914,9 +925,6 @@ task.spawn(function()
     end
 end)
 
--- ============================================================
--- ANTI-KNOCKBACK
--- ============================================================
 RunService.Heartbeat:Connect(function()
     if not CONFIG.AutoKnockback then return end
     local char = LP.Character
@@ -937,20 +945,17 @@ RunService.Heartbeat:Connect(function()
     end
 end)
 
--- ============================================================
--- ANTI-MURDERER (УСИЛЕННЫЙ: 35 СТАДОВ)
--- ============================================================
 RunService.Heartbeat:Connect(function()
     if not CONFIG.AntiMurderer then return end
     local now = tick()
-    if now - antiMurdererCooldown < 0.25 or detectRole(LP) ~= "Innocent" then return end
+    if now - antiMurdererCooldown < 0.2 or detectRole(LP) ~= "Innocent" then return end
     for _, plr in ipairs(Players:GetPlayers()) do
         if plr ~= LP and plr.Character and detectRole(plr) == "Murderer" then
             local myHrp = LP.Character and LP.Character:FindFirstChild("HumanoidRootPart")
             local murderHrp = plr.Character:FindFirstChild("HumanoidRootPart")
-            if myHrp and murderHrp and (myHrp.Position - murderHrp.Position).Magnitude < 35 then
+            if myHrp and murderHrp and (myHrp.Position - murderHrp.Position).Magnitude < 40 then
                 antiMurdererCooldown = now
-                myHrp.CFrame = myHrp.CFrame + (myHrp.Position - murderHrp.Position).Unit * 20
+                myHrp.CFrame = myHrp.CFrame + (myHrp.Position - murderHrp.Position).Unit * 25
                 currentTarget = nil
                 stopFarmMovement()
             end
@@ -958,9 +963,7 @@ RunService.Heartbeat:Connect(function()
     end
 end)
 
--- ============================================================
--- FOV-КРУГ (ИСПРАВЛЕНО: ZINDEX 100, РАБОТАЕТ ВСЕГДА)
--- ============================================================
+-- FOV-КРУГ
 task.spawn(function()
     while true do
         task.wait(0.3)
@@ -991,17 +994,14 @@ task.spawn(function()
                 end
             end
         elseif fovFrame then
-            fovFrame:Destroy()
-            fovFrame = nil
-            fovStroke = nil
+            fovFrame:Destroy(); fovFrame = nil; fovStroke = nil
         end
     end
 end)
 
--- ============================================================
--- СНЕГ НА КАРТЕ (РЕЖИМ «СНЕГ»)
--- ============================================================
+-- СНЕГ НА КАРТЕ (ИСПРАВЛЕНО: НЕ В ЛОББИ)
 local function createSnowEmitter()
+    if isInLobbyCache then return end
     local char = LP.Character
     local hrp = char and char:FindFirstChild("HumanoidRootPart")
     if not hrp then return end
@@ -1031,7 +1031,7 @@ end
 task.spawn(function()
     while true do
         task.wait(1)
-        if CONFIG.SnowOnMap then
+        if CONFIG.SnowOnMap and not isInLobbyCache then
             createSnowEmitter()
             local char = LP.Character
             local hrp = char and char:FindFirstChild("HumanoidRootPart")
@@ -1040,8 +1040,7 @@ task.spawn(function()
                     if h == hrp and part.Parent then
                         part.Position = hrp.Position + Vector3.new(0, 25, 0)
                     elseif h ~= hrp then
-                        part:Destroy()
-                        snowEmitters[h] = nil
+                        part:Destroy(); snowEmitters[h] = nil
                     end
                 end
             end
@@ -1054,9 +1053,7 @@ task.spawn(function()
     end
 end)
 
--- ============================================================
 -- AUTO SAVE
--- ============================================================
 if CONFIG.AutoSave then
     task.spawn(function()
         while true do
@@ -1071,7 +1068,7 @@ if CONFIG.AutoSave then
 end
 
 --============================================================
--- UI V83 (НОВОГОДНИЙ СТИЛЬ, СУГРОБЫ, ГИРЛЯНДА, ФОН САНТА)
+-- UI V85 (ИСПРАВЛЕНЫ ZINDEX, ПРОФИЛЬ, ПРЕВЬЮ КУРСОРА)
 --============================================================
 local gui = Instance.new("ScreenGui")
 gui.Name = "ExsutClubUI"
@@ -1131,7 +1128,6 @@ Instance.new("UICorner", main).CornerRadius = UDim.new(0, 14)
 Instance.new("UIStroke", main).Color = Color3.fromRGB(255, 50, 50)
 Instance.new("UIStroke", main).Thickness = 2
 
--- ФОН САНТА (НЕПРОЗРАЧНЫЙ)
 local bgMain = Instance.new("ImageLabel")
 bgMain.Name = "Background"
 bgMain.Size = UDim2.new(1, 0, 1, 0)
@@ -1144,7 +1140,6 @@ bgMain.ZIndex = 1
 bgMain.Parent = main
 Instance.new("UICorner", bgMain).CornerRadius = UDim.new(0, 14)
 
--- СНЕГ НА ФОНЕ ПАНЕЛИ
 panelSnowGui = Instance.new("Frame")
 panelSnowGui.Name = "PanelSnow"
 panelSnowGui.Size = UDim2.new(1, 0, 1, 0)
@@ -1187,34 +1182,49 @@ task.spawn(function()
     end
 end)
 
--- ГИРЛЯНДА (ОГОНЬКИ СВЕРХУ)
+-- ГИРЛЯНДА (ZINDEX 4)
 local garland = Instance.new("Frame")
 garland.Name = "Garland"
-garland.Size = UDim2.new(1, 0, 0, 6)
+garland.Size = UDim2.new(1, 0, 0, 40)
 garland.Position = UDim2.new(0, 0, 0, 42)
 garland.BackgroundTransparency = 1
-garland.ZIndex = 3
+garland.ZIndex = 4
 garland.Parent = main
 
-for i = 1, 20 do
+local garlandLine = Instance.new("Frame")
+garlandLine.Size = UDim2.new(1, 0, 0, 2)
+garlandLine.Position = UDim2.new(0, 0, 0, 18)
+garlandLine.BackgroundColor3 = Color3.fromRGB(200, 200, 200)
+garlandLine.BackgroundTransparency = 0.2
+garlandLine.ZIndex = 4
+garlandLine.Parent = garland
+
+for i = 1, 18 do
     local light = Instance.new("Frame")
-    light.Size = UDim2.new(0, 8, 0, 8)
-    light.Position = UDim2.new(i / 20, -4, 0, -4)
-    light.BackgroundColor3 = (i % 2 == 0) and Color3.fromRGB(255, 50, 50) or Color3.fromRGB(255, 215, 0)
+    light.Size = UDim2.new(0, 10, 0, 10)
+    local offsetY = math.sin(i / 18 * math.pi) * 18
+    light.Position = UDim2.new(i / 18, -5, 0, 18 + offsetY)
+    local colors = {
+        Color3.fromRGB(255, 50, 50),
+        Color3.fromRGB(255, 215, 0),
+        Color3.fromRGB(50, 255, 100),
+        Color3.fromRGB(50, 170, 255),
+    }
+    light.BackgroundColor3 = colors[(i % #colors) + 1]
     light.BackgroundTransparency = 0.1
-    light.ZIndex = 3
+    light.ZIndex = 5
     light.Parent = garland
     Instance.new("UICorner", light).CornerRadius = UDim.new(1, 0)
     Instance.new("UIStroke", light).Color = Color3.fromRGB(255, 255, 255)
 end
 
--- СУГРОБЫ НА ПАНЕЛИ
+-- СУГРОБЫ (ZINDEX 3)
 local snowBank = Instance.new("Frame")
 snowBank.Name = "SnowBank"
-snowBank.Size = UDim2.new(1, 0, 0, 12)
+snowBank.Size = UDim2.new(1, 0, 0, 18)
 snowBank.Position = UDim2.new(0, 0, 0, 0)
 snowBank.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
-snowBank.BackgroundTransparency = 0.2
+snowBank.BackgroundTransparency = 0.15
 snowBank.ZIndex = 3
 snowBank.Parent = main
 Instance.new("UICorner", snowBank).CornerRadius = UDim.new(1, 0)
@@ -1223,7 +1233,7 @@ local topBar = Instance.new("Frame")
 topBar.Size = UDim2.new(1, 0, 0, 42)
 topBar.BackgroundColor3 = Color3.fromRGB(20, 18, 28)
 topBar.BackgroundTransparency = 0.35
-topBar.ZIndex = 4
+topBar.ZIndex = 5
 topBar.Parent = main
 Instance.new("UICorner", topBar).CornerRadius = UDim.new(0, 14)
 
@@ -1236,7 +1246,7 @@ title.TextColor3 = Color3.fromRGB(255, 255, 255)
 title.Font = Enum.Font.GothamBold
 title.TextSize = 16
 title.TextXAlignment = Enum.TextXAlignment.Left
-title.ZIndex = 5
+title.ZIndex = 6
 title.Parent = topBar
 
 local closeBtn = Instance.new("TextButton")
@@ -1247,7 +1257,7 @@ closeBtn.Text = "✕"
 closeBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
 closeBtn.Font = Enum.Font.GothamBold
 closeBtn.TextSize = 14
-closeBtn.ZIndex = 5
+closeBtn.ZIndex = 6
 closeBtn.Parent = topBar
 Instance.new("UICorner", closeBtn).CornerRadius = UDim.new(0, 6)
 
@@ -1259,7 +1269,7 @@ sidebar.Size = UDim2.new(0, 150, 1, -122)
 sidebar.Position = UDim2.new(0, 0, 0, 42)
 sidebar.BackgroundColor3 = Color3.fromRGB(20, 18, 28)
 sidebar.BackgroundTransparency = 0.3
-sidebar.ZIndex = 4
+sidebar.ZIndex = 5
 sidebar.Parent = main
 Instance.new("UICorner", sidebar).CornerRadius = UDim.new(0, 10)
 
@@ -1273,13 +1283,13 @@ local content = Instance.new("Frame")
 content.Size = UDim2.new(1, -160, 1, -130)
 content.Position = UDim2.new(0, 150, 0, 42)
 content.BackgroundTransparency = 1
-content.ZIndex = 4
+content.ZIndex = 5
 content.Parent = main
 Instance.new("UIPadding", content).PaddingLeft = UDim.new(0, 10)
 Instance.new("UIPadding", content).PaddingTop = UDim.new(0, 5)
 
 local pages = {}
-local currentPage = "ESP"
+local currentPage = "Rules"
 
 local function createTab(name, icon, pageName)
     local btn = Instance.new("TextButton")
@@ -1291,7 +1301,7 @@ local function createTab(name, icon, pageName)
     btn.Font = Enum.Font.GothamBold
     btn.TextSize = 12
     btn.TextXAlignment = Enum.TextXAlignment.Left
-    btn.ZIndex = 5
+    btn.ZIndex = 6
     btn.Parent = sidebar
     Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 8)
     Instance.new("UIPadding", btn).PaddingLeft = UDim.new(0, 10)
@@ -1316,13 +1326,15 @@ local function createPage(name)
     frame.AutomaticCanvasSize = Enum.AutomaticSize.Y
     frame.ScrollBarThickness = 3
     frame.ScrollBarImageColor3 = Color3.fromRGB(255, 50, 50)
-    frame.ZIndex = 5
+    frame.ZIndex = 6
     frame.Parent = content
     Instance.new("UIListLayout", frame).Padding = UDim.new(0, 6)
     pages[name] = frame
     return frame
 end
 
+local pageRules = createPage("Rules")
+local pageLeaderboard = createPage("Leaderboard")
 local pageESP = createPage("ESP")
 local pageLocal = createPage("Local Player")
 local pageAim = createPage("Aim")
@@ -1332,6 +1344,8 @@ local pageTeleport = createPage("Teleports")
 local pageCursors = createPage("Cursors")
 local pageSettings = createPage("Settings")
 
+createTab("Правила", "📜", "Rules")
+createTab("Лидеры", "🏆", "Leaderboard")
 createTab("ESP", "👁", "ESP")
 createTab("Local Player", "🏃", "Local Player")
 createTab("Aim", "🎯", "Aim")
@@ -1341,12 +1355,159 @@ createTab("Farm", "💰", "Farm")
 createTab("Cursors", "🖱️", "Cursors")
 createTab("Settings", "⚙️", "Settings")
 
+-- ПРАВИЛА
+local rulesLabel = Instance.new("TextLabel", pageRules)
+rulesLabel.Size = UDim2.new(1, -10, 0, 460)
+rulesLabel.BackgroundColor3 = Color3.fromRGB(28, 20, 24)
+rulesLabel.BackgroundTransparency = 0.25
+rulesLabel.TextColor3 = Color3.fromRGB(230, 230, 230)
+rulesLabel.Font = Enum.Font.Gotham
+rulesLabel.TextSize = 13
+rulesLabel.TextXAlignment = Enum.TextXAlignment.Left
+rulesLabel.TextYAlignment = Enum.TextYAlignment.Top
+rulesLabel.TextWrapped = true
+rulesLabel.ZIndex = 7
+Instance.new("UICorner", rulesLabel).CornerRadius = UDim.new(0, 8)
+rulesLabel.Text = [[
+
+📜 Правила и информация ExsutClub
+
+1. ⚡ Правило скорости
+Включайте скорость автофарма на 30–25. Это оптимальный режим для стабильной работы без вылетов и багов.
+
+2. 🛠 Нашли баг?
+Если нашли баг или что-то, что помешало вам наслаждаться игрой — напишите нам в Telegram-канал @ExsutClub. Там будет раздел поддержки. Обязательно прикрепите:
+- 🎮 свой игровой ник;
+- 📸 фото или видео с проблемой.
+
+Если проблема окажется очень серьёзной — мы подарим вам мишку 🧸 за то, что помогли нашему скрипту спокойно работать.
+
+3. 🙏 Просьба
+Прошу вас не судить строго — скрипт выполнялся мной без чьей-либо помощи. Буду благодарен за вашу поддержку ❤️.
+
+4. ❓ Почему именно мы?
+Потому что мы будем производить конкурсы 🎉. Например, если будет 10 участников — 3 из них получат по 1 сердечку 💖. А топовым фармилам, которые заняли 1, 2, 3 места в таблице лидеров в нашем скрипте, будем выдавать бонусы в виде годли или же звёзд ⭐.
+]]
+
+-- ЛИДЕРЫ
+local lbTitle = Instance.new("TextLabel", pageLeaderboard)
+lbTitle.Size = UDim2.new(1, -10, 0, 26)
+lbTitle.BackgroundTransparency = 1
+lbTitle.Text = "🏆 Топ-10 фармил ExsutClub"
+lbTitle.TextColor3 = Color3.fromRGB(255, 215, 0)
+lbTitle.Font = Enum.Font.GothamBold
+lbTitle.TextSize = 15
+lbTitle.TextXAlignment = Enum.TextXAlignment.Left
+lbTitle.ZIndex = 7
+
+leaderboardUI = Instance.new("Frame", pageLeaderboard)
+leaderboardUI.Size = UDim2.new(1, -10, 0, 360)
+leaderboardUI.BackgroundColor3 = Color3.fromRGB(28, 20, 24)
+leaderboardUI.BackgroundTransparency = 0.25
+leaderboardUI.ZIndex = 7
+Instance.new("UICorner", leaderboardUI).CornerRadius = UDim.new(0, 8)
+
+local lbLayout = Instance.new("UIListLayout", leaderboardUI)
+lbLayout.Padding = UDim.new(0, 4)
+lbLayout.SortOrder = Enum.SortOrder.LayoutOrder
+Instance.new("UIPadding", leaderboardUI).PaddingTop = UDim.new(0, 8)
+
+local function renderLeaderboard()
+    for _, child in ipairs(leaderboardUI:GetChildren()) do
+        if child:IsA("Frame") then child:Destroy() end
+    end
+    local top = getTop10()
+    if #top == 0 then
+        local empty = Instance.new("TextLabel", leaderboardUI)
+        empty.Size = UDim2.new(1, -20, 0, 30)
+        empty.BackgroundTransparency = 1
+        empty.Text = "Пока нет данных. Пофармите немного!"
+        empty.TextColor3 = Color3.fromRGB(200, 200, 200)
+        empty.Font = Enum.Font.Gotham
+        empty.TextSize = 12
+        return
+    end
+    for i, entry in ipairs(top) do
+        local row = Instance.new("Frame", leaderboardUI)
+        row.Size = UDim2.new(1, -16, 0, 32)
+        row.BackgroundColor3 = (i == 1) and Color3.fromRGB(80, 60, 10)
+            or (i == 2) and Color3.fromRGB(70, 70, 70)
+            or (i == 3) and Color3.fromRGB(80, 50, 20)
+            or Color3.fromRGB(40, 40, 40)
+        row.BackgroundTransparency = 0.35
+        row.ZIndex = 8
+        Instance.new("UICorner", row).CornerRadius = UDim.new(0, 6)
+
+        local rankColor = (i == 1) and Color3.fromRGB(255, 215, 0)
+            or (i == 2) and Color3.fromRGB(192, 192, 192)
+            or (i == 3) and Color3.fromRGB(205, 127, 50)
+            or Color3.fromRGB(180, 180, 180)
+
+        local rank = Instance.new("TextLabel", row)
+        rank.Size = UDim2.new(0, 26, 1, 0)
+        rank.Position = UDim2.new(0, 4, 0, 0)
+        rank.BackgroundTransparency = 1
+        rank.Text = "#" .. i
+        rank.TextColor3 = rankColor
+        rank.Font = Enum.Font.GothamBold
+        rank.TextSize = 13
+        rank.ZIndex = 9
+
+        local avatar = Instance.new("ImageLabel", row)
+        avatar.Size = UDim2.new(0, 24, 0, 24)
+        avatar.Position = UDim2.new(0, 34, 0.5, -12)
+        avatar.BackgroundTransparency = 1
+        avatar.ZIndex = 9
+        Instance.new("UICorner", avatar).CornerRadius = UDim.new(1, 0)
+        task.spawn(function()
+            local plr = Players:FindFirstChild(entry.Name)
+            if plr then
+                local ok, thumb = pcall(function()
+                    return Players:GetUserThumbnailAsync(plr.UserId, Enum.ThumbnailType.HeadShot, Enum.ThumbnailSize.Size100x100)
+                end)
+                if ok and thumb then avatar.Image = thumb end
+            end
+        end)
+
+        local nameLbl = Instance.new("TextLabel", row)
+        nameLbl.Size = UDim2.new(1, -150, 1, 0)
+        nameLbl.Position = UDim2.new(0, 64, 0, 0)
+        nameLbl.BackgroundTransparency = 1
+        nameLbl.Text = entry.Name
+        nameLbl.TextColor3 = Color3.fromRGB(255, 255, 255)
+        nameLbl.Font = Enum.Font.GothamBold
+        nameLbl.TextSize = 12
+        nameLbl.TextXAlignment = Enum.TextXAlignment.Left
+        nameLbl.ZIndex = 9
+
+        local coinsLbl = Instance.new("TextLabel", row)
+        coinsLbl.Size = UDim2.new(0, 80, 1, 0)
+        coinsLbl.Position = UDim2.new(1, -84, 0, 0)
+        coinsLbl.BackgroundTransparency = 1
+        coinsLbl.Text = tostring(entry.Coins) .. " 💰"
+        coinsLbl.TextColor3 = Color3.fromRGB(255, 215, 0)
+        coinsLbl.Font = Enum.Font.GothamBold
+        coinsLbl.TextSize = 12
+        coinsLbl.TextXAlignment = Enum.TextXAlignment.Right
+        coinsLbl.ZIndex = 9
+    end
+end
+renderLeaderboard()
+
+task.spawn(function()
+    while true do
+        task.wait(3600)
+        renderLeaderboard()
+    end
+end)
+
+-- ХЕЛПЕРЫ UI
 local function createToggle(parent, text, defaultState, callback)
     local frame = Instance.new("Frame", parent)
     frame.Size = UDim2.new(1, -10, 0, 38)
     frame.BackgroundColor3 = Color3.fromRGB(28, 20, 24)
     frame.BackgroundTransparency = 0.25
-    frame.ZIndex = 6
+    frame.ZIndex = 7
     Instance.new("UICorner", frame).CornerRadius = UDim.new(0, 8)
     local lbl = Instance.new("TextLabel", frame)
     lbl.Size = UDim2.new(1, -70, 1, 0)
@@ -1357,20 +1518,20 @@ local function createToggle(parent, text, defaultState, callback)
     lbl.Font = Enum.Font.Gotham
     lbl.TextSize = 13
     lbl.TextXAlignment = Enum.TextXAlignment.Left
-    lbl.ZIndex = 7
+    lbl.ZIndex = 8
     local btn = Instance.new("TextButton", frame)
     btn.Size = UDim2.new(0, 44, 0, 22)
     btn.Position = UDim2.new(1, -54, 0.5, -11)
     btn.BackgroundColor3 = defaultState and Color3.fromRGB(255, 50, 50) or Color3.fromRGB(50, 45, 50)
     btn.Text = ""
-    btn.ZIndex = 7
+    btn.ZIndex = 8
     btn.Parent = frame
     Instance.new("UICorner", btn).CornerRadius = UDim.new(1, 0)
     local circle = Instance.new("Frame", btn)
     circle.Size = UDim2.new(0, 16, 0, 16)
     circle.Position = defaultState and UDim2.new(1, -18, 0.5, -8) or UDim2.new(0, 2, 0.5, -8)
     circle.BackgroundColor3 = Color3.new(1, 1, 1)
-    circle.ZIndex = 8
+    circle.ZIndex = 9
     Instance.new("UICorner", circle).CornerRadius = UDim.new(1, 0)
     local state = defaultState
     btn.MouseButton1Click:Connect(function()
@@ -1390,7 +1551,7 @@ local function createButton(parent, text, callback)
     btn.TextColor3 = Color3.fromRGB(255, 255, 255)
     btn.Font = Enum.Font.GothamBold
     btn.TextSize = 13
-    btn.ZIndex = 6
+    btn.ZIndex = 7
     Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 8)
     btn.MouseButton1Click:Connect(callback)
 end
@@ -1401,7 +1562,7 @@ local function createSlider(parent, text, min, max, default, callback, step)
     frame.Size = UDim2.new(1, -10, 0, 52)
     frame.BackgroundColor3 = Color3.fromRGB(28, 20, 24)
     frame.BackgroundTransparency = 0.25
-    frame.ZIndex = 6
+    frame.ZIndex = 7
     Instance.new("UICorner", frame).CornerRadius = UDim.new(0, 8)
     local lbl = Instance.new("TextLabel", frame)
     lbl.Size = UDim2.new(1, -20, 0, 20)
@@ -1412,23 +1573,23 @@ local function createSlider(parent, text, min, max, default, callback, step)
     lbl.Font = Enum.Font.GothamBold
     lbl.TextSize = 12
     lbl.TextXAlignment = Enum.TextXAlignment.Left
-    lbl.ZIndex = 7
+    lbl.ZIndex = 8
     local bar = Instance.new("Frame", frame)
     bar.Size = UDim2.new(1, -20, 0, 6)
     bar.Position = UDim2.new(0, 10, 0, 32)
     bar.BackgroundColor3 = Color3.fromRGB(60, 50, 55)
-    bar.ZIndex = 7
+    bar.ZIndex = 8
     Instance.new("UICorner", bar).CornerRadius = UDim.new(1, 0)
     local fill = Instance.new("Frame", bar)
     fill.Size = UDim2.new((default - min) / (max - min), 0, 1, 0)
     fill.BackgroundColor3 = Color3.fromRGB(255, 50, 50)
-    fill.ZIndex = 8
+    fill.ZIndex = 9
     Instance.new("UICorner", fill).CornerRadius = UDim.new(1, 0)
     local knob = Instance.new("Frame", bar)
     knob.Size = UDim2.new(0, 14, 0, 14)
     knob.Position = UDim2.new((default - min) / (max - min), -7, 0.5, -7)
     knob.BackgroundColor3 = Color3.new(1, 1, 1)
-    knob.ZIndex = 9
+    knob.ZIndex = 10
     Instance.new("UICorner", knob).CornerRadius = UDim.new(1, 0)
     local dragging = false
     bar.InputBegan:Connect(function(input)
@@ -1455,7 +1616,7 @@ local function createModeSelector(parent)
     frame.Size = UDim2.new(1, -10, 0, 68)
     frame.BackgroundColor3 = Color3.fromRGB(28, 20, 24)
     frame.BackgroundTransparency = 0.25
-    frame.ZIndex = 6
+    frame.ZIndex = 7
     Instance.new("UICorner", frame).CornerRadius = UDim.new(0, 8)
     local lbl = Instance.new("TextLabel", frame)
     lbl.Size = UDim2.new(1, -20, 0, 20)
@@ -1466,7 +1627,7 @@ local function createModeSelector(parent)
     lbl.Font = Enum.Font.GothamBold
     lbl.TextSize = 12
     lbl.TextXAlignment = Enum.TextXAlignment.Left
-    lbl.ZIndex = 7
+    lbl.ZIndex = 8
     local btn = Instance.new("TextButton", frame)
     btn.Size = UDim2.new(1, -20, 0, 26)
     btn.Position = UDim2.new(0, 10, 0, 32)
@@ -1475,7 +1636,7 @@ local function createModeSelector(parent)
     btn.TextColor3 = Color3.fromRGB(255, 255, 255)
     btn.Font = Enum.Font.GothamBold
     btn.TextSize = 12
-    btn.ZIndex = 7
+    btn.ZIndex = 8
     Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 6)
     local modes = {"Classic", "LevelFarm", "CoinsOnly", "Safe"}
     local idx = 1
@@ -1487,7 +1648,7 @@ local function createModeSelector(parent)
     end)
 end
 
--- Настройки вкладок
+-- ESP / LOCAL / AIM / MISC
 createToggle(pageESP, "Player ESP", CONFIG.ESP_Players, function(s) CONFIG.ESP_Players = s end)
 createToggle(pageESP, "Coin ESP", CONFIG.ESP_Coins, function(s) CONFIG.ESP_Coins = s end)
 createToggle(pageESP, "Gun ESP", CONFIG.ESP_Guns, function(s) CONFIG.ESP_Guns = s end)
@@ -1519,16 +1680,16 @@ createToggle(pageMisc, "Show Timer", CONFIG.ShowTimer, function(s) CONFIG.ShowTi
 createToggle(pageMisc, "Sprint When Chased", CONFIG.SprintWhenChased, function(s) CONFIG.SprintWhenChased = s end)
 createToggle(pageMisc, "Auto Save", CONFIG.AutoSave, function(s) CONFIG.AutoSave = s end)
 
+-- FARM
 autoFarmToggleRef = createToggle(pageFarm, "Auto Farm", CONFIG.AutoFarm, function(s) CONFIG.AutoFarm = s end)
 createToggle(pageFarm, "Auto Switch (Bag 40 -> 0)", CONFIG.AutoFarmAutoSwitch, function(s) CONFIG.AutoFarmAutoSwitch = s end)
 createModeSelector(pageFarm)
 
--- Удобная настройка скорости
 local speedFrame = Instance.new("Frame", pageFarm)
 speedFrame.Size = UDim2.new(1, -10, 0, 52)
 speedFrame.BackgroundColor3 = Color3.fromRGB(28, 20, 24)
 speedFrame.BackgroundTransparency = 0.25
-speedFrame.ZIndex = 6
+speedFrame.ZIndex = 7
 Instance.new("UICorner", speedFrame).CornerRadius = UDim.new(0, 8)
 
 speedLabel = Instance.new("TextLabel", speedFrame)
@@ -1540,7 +1701,7 @@ speedLabel.TextColor3 = Color3.fromRGB(230, 230, 230)
 speedLabel.Font = Enum.Font.GothamBold
 speedLabel.TextSize = 13
 speedLabel.TextXAlignment = Enum.TextXAlignment.Left
-speedLabel.ZIndex = 7
+speedLabel.ZIndex = 8
 
 local minusBtn = Instance.new("TextButton", speedFrame)
 minusBtn.Size = UDim2.new(0, 30, 0, 22)
@@ -1550,7 +1711,7 @@ minusBtn.Text = "-5"
 minusBtn.TextColor3 = Color3.new(1, 1, 1)
 minusBtn.Font = Enum.Font.GothamBold
 minusBtn.TextSize = 12
-minusBtn.ZIndex = 7
+minusBtn.ZIndex = 8
 Instance.new("UICorner", minusBtn).CornerRadius = UDim.new(0, 6)
 
 local plusBtn = Instance.new("TextButton", speedFrame)
@@ -1561,27 +1722,27 @@ plusBtn.Text = "+5"
 plusBtn.TextColor3 = Color3.new(1, 1, 1)
 plusBtn.Font = Enum.Font.GothamBold
 plusBtn.TextSize = 12
-plusBtn.ZIndex = 7
+plusBtn.ZIndex = 8
 Instance.new("UICorner", plusBtn).CornerRadius = UDim.new(0, 6)
 
 local bar = Instance.new("Frame", speedFrame)
 bar.Size = UDim2.new(1, -20, 0, 6)
 bar.Position = UDim2.new(0, 10, 0, 38)
 bar.BackgroundColor3 = Color3.fromRGB(60, 50, 55)
-bar.ZIndex = 7
+bar.ZIndex = 8
 Instance.new("UICorner", bar).CornerRadius = UDim.new(1, 0)
 
 local fill = Instance.new("Frame", bar)
 fill.Size = UDim2.new((CONFIG.Speed - 5) / 95, 0, 1, 0)
 fill.BackgroundColor3 = Color3.fromRGB(255, 50, 50)
-fill.ZIndex = 8
+fill.ZIndex = 9
 Instance.new("UICorner", fill).CornerRadius = UDim.new(1, 0)
 
 local knob = Instance.new("Frame", bar)
 knob.Size = UDim2.new(0, 14, 0, 14)
 knob.Position = UDim2.new((CONFIG.Speed - 5) / 95, -7, 0.5, -7)
 knob.BackgroundColor3 = Color3.new(1, 1, 1)
-knob.ZIndex = 9
+knob.ZIndex = 10
 Instance.new("UICorner", knob).CornerRadius = UDim.new(1, 0)
 
 local function setSpeed(val)
@@ -1612,12 +1773,12 @@ end)
 createToggle(pageFarm, "Auto Death (40)", CONFIG.AutoDeath, function(s) CONFIG.AutoDeath = s end)
 createToggle(pageFarm, "Anti-Murderer", CONFIG.AntiMurderer, function(s) CONFIG.AntiMurderer = s end)
 
--- Калькулятор
+-- КАЛЬКУЛЯТОР
 local profitFrame = Instance.new("Frame", pageFarm)
 profitFrame.Size = UDim2.new(1, -10, 0, 170)
 profitFrame.BackgroundColor3 = Color3.fromRGB(28, 20, 24)
 profitFrame.BackgroundTransparency = 0.25
-profitFrame.ZIndex = 6
+profitFrame.ZIndex = 7
 Instance.new("UICorner", profitFrame).CornerRadius = UDim.new(0, 8)
 
 local profitTitle = Instance.new("TextLabel", profitFrame)
@@ -1629,7 +1790,7 @@ profitTitle.TextColor3 = Color3.fromRGB(255, 200, 50)
 profitTitle.Font = Enum.Font.GothamBold
 profitTitle.TextSize = 13
 profitTitle.TextXAlignment = Enum.TextXAlignment.Left
-profitTitle.ZIndex = 7
+profitTitle.ZIndex = 8
 
 local profitText = Instance.new("TextLabel", profitFrame)
 profitText.Size = UDim2.new(1, -20, 0, 100)
@@ -1641,7 +1802,7 @@ profitText.TextSize = 12
 profitText.TextXAlignment = Enum.TextXAlignment.Left
 profitText.TextYAlignment = Enum.TextYAlignment.Top
 profitText.TextWrapped = true
-profitText.ZIndex = 7
+profitText.ZIndex = 8
 
 local calcRoundsLabel = Instance.new("TextLabel", profitFrame)
 calcRoundsLabel.Size = UDim2.new(1, -20, 0, 20)
@@ -1652,26 +1813,26 @@ calcRoundsLabel.TextColor3 = Color3.fromRGB(200, 200, 200)
 calcRoundsLabel.Font = Enum.Font.GothamBold
 calcRoundsLabel.TextSize = 12
 calcRoundsLabel.TextXAlignment = Enum.TextXAlignment.Left
-calcRoundsLabel.ZIndex = 7
+calcRoundsLabel.ZIndex = 8
 
 local calcSliderBar = Instance.new("Frame", profitFrame)
 calcSliderBar.Size = UDim2.new(1, -20, 0, 6)
 calcSliderBar.Position = UDim2.new(0, 10, 0, 160)
 calcSliderBar.BackgroundColor3 = Color3.fromRGB(60, 50, 55)
-calcSliderBar.ZIndex = 7
+calcSliderBar.ZIndex = 8
 Instance.new("UICorner", calcSliderBar).CornerRadius = UDim.new(1, 0)
 
 local calcFill = Instance.new("Frame", calcSliderBar)
 calcFill.Size = UDim2.new((CONFIG.CalcRounds - 5) / 5, 0, 1, 0)
 calcFill.BackgroundColor3 = Color3.fromRGB(255, 50, 50)
-calcFill.ZIndex = 8
+calcFill.ZIndex = 9
 Instance.new("UICorner", calcFill).CornerRadius = UDim.new(1, 0)
 
 local calcKnob = Instance.new("Frame", calcSliderBar)
 calcKnob.Size = UDim2.new(0, 14, 0, 14)
 calcKnob.Position = UDim2.new((CONFIG.CalcRounds - 5) / 5, -7, 0.5, -7)
 calcKnob.BackgroundColor3 = Color3.new(1, 1, 1)
-calcKnob.ZIndex = 9
+calcKnob.ZIndex = 10
 Instance.new("UICorner", calcKnob).CornerRadius = UDim.new(1, 0)
 
 local function updateProfitText()
@@ -1712,6 +1873,7 @@ createSlider(pageFarm, "💰 Монет за раунд (лимит мешка)"
     updateProfitText()
 end, 5)
 
+-- TELEPORT
 createButton(pageTeleport, "🌐 Server Hop (8+ players)", function()
     local servers = HttpService:JSONDecode(game:HttpGet("https://games.roblox.com/v1/games/" .. game.PlaceId .. "/servers/Public?sortOrder=Asc&limit=100"))
     local bestServer = nil
@@ -1745,114 +1907,158 @@ createButton(pageTeleport, "🔍 Найти пустой сервер (1-2 иг�
     end
 end)
 
--- Курсоры
+-- КУРСОРЫ (ИСПРАВЛЕНО: PREVIEW + OVERLAY)
 local CURSOR_LIST = {
-    {Name = "Red Dot", ID = "rbxassetid://412284862"},
-    {Name = "Pentagram", ID = "rbxassetid://51838212"},
-    {Name = "Small Scope", ID = "rbxassetid://1827745860"},
-    {Name = "Big Scope", ID = "rbxassetid://2555584348"},
-    {Name = "Diamond", ID = "rbxassetid://61210994"},
-    {Name = "Sun-like", ID = "rbxassetid://2747009680"},
-    {Name = "Landscape", ID = "rbxassetid://42341278"},
-    {Name = "Red Round", ID = "rbxassetid://1012273002"},
-    {Name = "Turtle", ID = "rbxassetid://7590894535"},
-    {Name = "Medium Round", ID = "rbxassetid://1478500977"},
-    {Name = "Shoot Guy", ID = "rbxassetid://8680062686"},
-    {Name = "Funny Frog", ID = "rbxassetid://10763952275"},
-    {Name = "Hello Kitty", ID = "rbxassetid://10973237327"},
-    {Name = "Pink Bear", ID = "rbxassetid://11150110589"},
-    {Name = "Hello Kitty 2", ID = "rbxassetid://11710308636"},
-    {Name = "Hello Kitty 3", ID = "rbxassetid://11716290197"},
-    {Name = "Star", ID = "rbxassetid://11716557686"},
-    {Name = "Star 2", ID = "rbxassetid://11716560177"},
-    {Name = "Donut", ID = "rbxassetid://11717093063"},
-    {Name = "Hello Kitty 4", ID = "rbxassetid://11717813996"},
-    {Name = "Heart", ID = "rbxassetid://11722368307"},
-    {Name = "Heart 2", ID = "rbxassetid://11722865980"},
-    {Name = "Eye", ID = "rbxassetid://12534101433"},
-    {Name = "Sonic", ID = "rbxassetid://12233185690"},
-    {Name = "Eye 2", ID = "rbxassetid://12232793816"},
-    {Name = "Snowflake", ID = "rbxassetid://11780968239"},
-    {Name = "Koopa", ID = "rbxassetid://4876554"},
-    {Name = "Sketch", ID = "rbxassetid://1143727"},
-    {Name = "Slipknot", ID = "rbxassetid://9967264"},
-    {Name = "White Square", ID = "rbxassetid://9967234"},
-    {Name = "Star Wars", ID = "rbxassetid://5462831"},
-    {Name = "Hairdryer", ID = "rbxassetid://12356743"},
-    {Name = "Triskelion", ID = "rbxassetid://7643532"},
-    {Name = "Hand", ID = "rbxassetid://63627885"},
+    {Name = "Точка", Type = "dot"},
+    {Name = "Прицел", Type = "cross"},
+    {Name = "Котик", Type = "cat"},
+    {Name = "Корона", Type = "crown"},
+    {Name = "Звезда", Type = "star"},
 }
 
-local function applyCursor(id)
-    currentCursorID = id or ""
-    if currentCursorID == "" then
-        UIS.MouseIconEnabled = true
-        UIS.MouseIcon = ""
-    else
-        UIS.MouseIcon = currentCursorID
-        UIS.MouseIconEnabled = true
+local function buildCursorFrame(cursorType, color)
+    local frame = Instance.new("Frame")
+    frame.BackgroundTransparency = 1
+    frame.Size = UDim2.new(0, 32, 0, 32)
+    if cursorType == "dot" then
+        local dot = Instance.new("Frame", frame)
+        dot.Size = UDim2.new(0, 8, 0, 8)
+        dot.Position = UDim2.new(0.5, -4, 0.5, -4)
+        dot.BackgroundColor3 = color
+        Instance.new("UICorner", dot).CornerRadius = UDim.new(1, 0)
+    elseif cursorType == "cross" then
+        local h = Instance.new("Frame", frame)
+        h.Size = UDim2.new(1, 0, 0, 2)
+        h.Position = UDim2.new(0, 0, 0.5, -1)
+        h.BackgroundColor3 = color
+        local v = Instance.new("Frame", frame)
+        v.Size = UDim2.new(0, 2, 1, 0)
+        v.Position = UDim2.new(0.5, -1, 0, 0)
+        v.BackgroundColor3 = color
+    elseif cursorType == "cat" then
+        local img = Instance.new("ImageLabel", frame)
+        img.Size = UDim2.new(1, 0, 1, 0)
+        img.BackgroundTransparency = 1
+        img.Image = "rbxassetid://10973237327"
+        img.ImageColor3 = color
+    elseif cursorType == "crown" then
+        local img = Instance.new("ImageLabel", frame)
+        img.Size = UDim2.new(1, 0, 1, 0)
+        img.BackgroundTransparency = 1
+        img.Image = "rbxassetid://11716557686"
+        img.ImageColor3 = color
+    elseif cursorType == "star" then
+        local img = Instance.new("ImageLabel", frame)
+        img.Size = UDim2.new(1, 0, 1, 0)
+        img.BackgroundTransparency = 1
+        img.Image = "rbxassetid://11716557686"
+        img.ImageColor3 = color
     end
+    return frame
 end
 
-createButton(pageCursors, "Сбросить курсор (стандартный)", function()
-    applyCursor("")
+local function applyCursor(cursorType, color)
+    CONFIG.CursorType = cursorType
+    CONFIG.CursorColor = color
+    UIS.MouseIconEnabled = false
+    if cursorOverlay then
+        cursorOverlay:Destroy()
+        cursorOverlay = nil
+    end
+    cursorOverlay = buildCursorFrame(cursorType, color)
+    cursorOverlay.Parent = gui
+    cursorOverlay.Size = UDim2.new(0, 24, 0, 24)
+    cursorOverlay.ZIndex = 200
+    RunService.RenderStepped:Connect(function()
+        if cursorOverlay then
+            local mp = UIS:GetMouseLocation()
+            cursorOverlay.Position = UDim2.new(0, mp.X - 12, 0, mp.Y - 12)
+        end
+    end)
+end
+
+createButton(pageCursors, "💾 Сохранить курсор", function()
+    applyCursor(CONFIG.CursorType, CONFIG.CursorColor)
 end)
 
+local cursorPalette = Instance.new("Frame", pageCursors)
+cursorPalette.Size = UDim2.new(1, -10, 0, 80)
+cursorPalette.BackgroundColor3 = Color3.fromRGB(28, 20, 24)
+cursorPalette.BackgroundTransparency = 0.25
+cursorPalette.ZIndex = 7
+Instance.new("UICorner", cursorPalette).CornerRadius = UDim.new(0, 8)
+
+local paletteColors = {
+    Color3.fromRGB(255, 50, 50),
+    Color3.fromRGB(255, 215, 0),
+    Color3.fromRGB(50, 255, 100),
+    Color3.fromRGB(50, 170, 255),
+    Color3.fromRGB(200, 50, 255),
+    Color3.fromRGB(255, 255, 255),
+}
+
+cursorPreview = buildCursorFrame(CONFIG.CursorType, CONFIG.CursorColor)
+cursorPreview.Position = UDim2.new(0.5, -16, 0, 45)
+cursorPreview.Parent = cursorPalette
+
+for i, col in ipairs(paletteColors) do
+    local swatch = Instance.new("TextButton", cursorPalette)
+    swatch.Size = UDim2.new(0, 28, 0, 28)
+    swatch.Position = UDim2.new(0, 10 + (i - 1) * 34, 0, 10)
+    swatch.BackgroundColor3 = col
+    swatch.Text = ""
+    swatch.ZIndex = 8
+    Instance.new("UICorner", swatch).CornerRadius = UDim.new(1, 0)
+    swatch.MouseButton1Click:Connect(function()
+        CONFIG.CursorColor = col
+        if cursorPreview then cursorPreview:Destroy() end
+        cursorPreview = buildCursorFrame(CONFIG.CursorType, CONFIG.CursorColor)
+        cursorPreview.Position = UDim2.new(0.5, -16, 0, 45)
+        cursorPreview.Parent = cursorPalette
+    end)
+end
+
 local cursorGrid = Instance.new("Frame", pageCursors)
-cursorGrid.Size = UDim2.new(1, -10, 0, 520)
+cursorGrid.Size = UDim2.new(1, -10, 0, 180)
 cursorGrid.BackgroundTransparency = 1
-cursorGrid.ZIndex = 6
+cursorGrid.ZIndex = 7
 local gridLayout = Instance.new("UIGridLayout", cursorGrid)
-gridLayout.CellSize = UDim2.new(0, 78, 0, 86)
-gridLayout.CellPadding = UDim2.new(0, 8, 0, 8)
+gridLayout.CellSize = UDim2.new(0, 80, 0, 70)
+gridLayout.CellPadding = UDim2.new(0, 6, 0, 6)
 gridLayout.SortOrder = Enum.SortOrder.LayoutOrder
 
 for _, c in ipairs(CURSOR_LIST) do
     local btn = Instance.new("TextButton")
     btn.BackgroundColor3 = Color3.fromRGB(35, 25, 30)
-    btn.Text = ""
-    btn.ZIndex = 7
+    btn.Text = c.Name
+    btn.TextColor3 = Color3.fromRGB(230, 230, 230)
+    btn.Font = Enum.Font.GothamBold
+    btn.TextSize = 11
+    btn.ZIndex = 8
     Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 8)
-    local img = Instance.new("ImageLabel", btn)
-    img.Size = UDim2.new(0, 52, 0, 52)
-    img.Position = UDim2.new(0.5, -26, 0, 5)
-    img.BackgroundTransparency = 1
-    img.Image = c.ID
-    img.ScaleType = Enum.ScaleType.Fit
-    img.ZIndex = 8
-    local lbl = Instance.new("TextLabel", btn)
-    lbl.Size = UDim2.new(1, 0, 0, 18)
-    lbl.Position = UDim2.new(0, 0, 1, -20)
-    lbl.BackgroundTransparency = 1
-    lbl.Text = c.Name
-    lbl.TextColor3 = Color3.fromRGB(220, 220, 220)
-    lbl.Font = Enum.Font.Gotham
-    lbl.TextSize = 10
-    lbl.ZIndex = 8
+    local preview = buildCursorFrame(c.Type, CONFIG.CursorColor)
+    preview.Position = UDim2.new(0.5, -16, 0, 4)
+    preview.Parent = btn
     btn.MouseButton1Click:Connect(function()
-        applyCursor(c.ID)
+        CONFIG.CursorType = c.Type
+        if cursorPreview then cursorPreview:Destroy() end
+        cursorPreview = buildCursorFrame(CONFIG.CursorType, CONFIG.CursorColor)
+        cursorPreview.Position = UDim2.new(0.5, -16, 0, 45)
+        cursorPreview.Parent = cursorPalette
     end)
 end
 
-task.spawn(function()
-    while true do
-        task.wait(0.5)
-        if currentCursorID ~= "" then
-            if UIS.MouseIcon ~= currentCursorID or not UIS.MouseIconEnabled then
-                UIS.MouseIcon = currentCursorID
-                UIS.MouseIconEnabled = true
-            end
-        end
-    end
-end)
+-- SETTINGS
+createToggle(pageSettings, "❄ Снег на карте (Snow)", CONFIG.SnowOnMap, function(s) CONFIG.SnowOnMap = s end)
+createToggle(pageSettings, "❄ Снег на панели (Panel Snow)", CONFIG.SnowOnPanel, function(s) CONFIG.SnowOnPanel = s end)
 
--- Профиль (БЕЗ ЧЁРНОЙ ПОЛОСЫ, С СУГРОБАМИ)
+-- ПРОФИЛЬ (ИСПРАВЛЕНО: ПОЗИЦИЯ)
 local profilePanel = Instance.new("Frame", main)
 profilePanel.Size = UDim2.new(1, -20, 0, 70)
-profilePanel.Position = UDim2.new(0.5, -main.Size.X.Offset / 2, 1, -76)
+profilePanel.Position = UDim2.new(0.5, -290, 1, -76)
 profilePanel.BackgroundColor3 = Color3.fromRGB(15, 10, 14)
 profilePanel.BackgroundTransparency = 0.35
-profilePanel.ZIndex = 5
+profilePanel.ZIndex = 6
 profilePanel.Parent = main
 Instance.new("UICorner", profilePanel).CornerRadius = UDim.new(0, 14)
 Instance.new("UIStroke", profilePanel).Color = Color3.fromRGB(255, 50, 50)
@@ -1862,7 +2068,7 @@ snowBank2.Size = UDim2.new(1, 0, 0, 8)
 snowBank2.Position = UDim2.new(0, 0, 0, -4)
 snowBank2.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
 snowBank2.BackgroundTransparency = 0.2
-snowBank2.ZIndex = 6
+snowBank2.ZIndex = 7
 snowBank2.Parent = profilePanel
 Instance.new("UICorner", snowBank2).CornerRadius = UDim.new(1, 0)
 
@@ -1870,7 +2076,7 @@ local avatarFrame = Instance.new("Frame", profilePanel)
 avatarFrame.Size = UDim2.new(0, 48, 0, 48)
 avatarFrame.Position = UDim2.new(0, 12, 0.5, -24)
 avatarFrame.BackgroundColor3 = Color3.fromRGB(30, 20, 25)
-avatarFrame.ZIndex = 7
+avatarFrame.ZIndex = 8
 avatarFrame.Parent = profilePanel
 Instance.new("UICorner", avatarFrame).CornerRadius = UDim.new(1, 0)
 Instance.new("UIStroke", avatarFrame).Color = Color3.fromRGB(255, 50, 50)
@@ -1879,7 +2085,7 @@ local avatarImg = Instance.new("ImageLabel", avatarFrame)
 avatarImg.Size = UDim2.new(1, -6, 1, -6)
 avatarImg.Position = UDim2.new(0, 3, 0, 3)
 avatarImg.BackgroundTransparency = 1
-avatarImg.ZIndex = 8
+avatarImg.ZIndex = 9
 avatarImg.Parent = avatarFrame
 Instance.new("UICorner", avatarImg).CornerRadius = UDim.new(1, 0)
 
@@ -1899,7 +2105,7 @@ nameLabel.TextColor3 = Color3.fromRGB(255, 255, 255)
 nameLabel.Font = Enum.Font.GothamBold
 nameLabel.TextSize = 14
 nameLabel.TextXAlignment = Enum.TextXAlignment.Left
-nameLabel.ZIndex = 7
+nameLabel.ZIndex = 8
 nameLabel.Parent = profilePanel
 
 local statusLabel = Instance.new("TextLabel", profilePanel)
@@ -1911,7 +2117,7 @@ statusLabel.TextColor3 = Color3.fromRGB(0, 255, 128)
 statusLabel.Font = Enum.Font.Gotham
 statusLabel.TextSize = 12
 statusLabel.TextXAlignment = Enum.TextXAlignment.Left
-statusLabel.ZIndex = 7
+statusLabel.ZIndex = 8
 statusLabel.Parent = profilePanel
 
 local tgLabel = Instance.new("TextLabel", profilePanel)
@@ -1923,7 +2129,7 @@ tgLabel.TextColor3 = Color3.fromRGB(255, 50, 50)
 tgLabel.Font = Enum.Font.GothamBold
 tgLabel.TextSize = 13
 tgLabel.TextXAlignment = Enum.TextXAlignment.Right
-tgLabel.ZIndex = 7
+tgLabel.ZIndex = 8
 tgLabel.Parent = profilePanel
 tgLabel.MouseButton1Click:Connect(function()
     pcall(function() setclipboard("@ExsutClub") end)
@@ -1933,9 +2139,5 @@ LP:GetPropertyChangedSignal("DisplayName"):Connect(function()
     nameLabel.Text = LP.DisplayName .. " (@" .. LP.Name .. ")"
 end)
 
--- Режим снега в настройках
-createToggle(pageSettings, "❄ Снег на карте (Snow)", CONFIG.SnowOnMap, function(s) CONFIG.SnowOnMap = s end)
-createToggle(pageSettings, "❄ Снег на панели (Panel Snow)", CONFIG.SnowOnPanel, function(s) CONFIG.SnowOnPanel = s end)
-
-pages["ESP"].Visible = true
-print("✅ ExsutClub V83 NEW YEAR загружен! Фон Санта 1122334455, сугробы, гирлянда, снег, FOV исправлен, Anti-Murderer 35 стадов.")
+pages["Rules"].Visible = true
+print("✅ ExsutClub V85 загружен! Исправлены: Leaderboard, ProfilePanel, CursorPreview, CursorOverlay, ZIndex, SnowOnMap.")
