@@ -1,7 +1,7 @@
 --====================================================================
---  ExsutClub | Script (V74 PUBLIC RELEASE)
---  Новая панель (Dark Red UI) | Профиль игрока | Двигаемая кнопка
---  Custom Cursors | Исправленная AutoDeath | AutoFarm | Anti-AFK
+--  ExsutClub | Script (V75 FINAL PUBLIC)
+--  Новая тёмно-красная панель | Профиль | Двигаемая кнопка
+--  Курсоры (35 ID с allthings.how) | Исправленная AutoDeath | AutoFarm
 --====================================================================
 if _G.ExsutClubLoaded then return end
 _G.ExsutClubLoaded = true
@@ -41,7 +41,6 @@ local CONFIG = {
     FPSBoost = false,
     CoinHUD = true,
     AutoRejoin = false,
-    Cursor = "",
 }
 
 local collected = {}
@@ -61,7 +60,7 @@ local alignPos = nil
 local alignAttachment = nil
 
 -- ============================================================
--- ДВИЖЕНИЕ АВТОФАРМА (AlignPosition)
+-- ДВИЖЕНИЕ АВТОФАРМА
 -- ============================================================
 local function updateFarmMovement(targetPos)
     local char = LP.Character
@@ -147,21 +146,18 @@ local function detectRole(plr)
 end
 
 -- ============================================================
--- ИСПРАВЛЕННАЯ ФУНКЦИЯ ПОДСЧЁТА МОНЕТ (AutoDeath)
+-- ИСПРАВЛЕННЫЙ ПОДСЧЁТ МОНЕТ (AutoDeath)
 -- ============================================================
 local function getBagCoinCount()
-    -- 1) Атрибуты на игроке
     local attr = LP:GetAttribute("BagCount") or LP:GetAttribute("Coins") or LP:GetAttribute("Bag") or LP:GetAttribute("CoinCount")
     if type(attr) == "number" and attr >= 0 and attr <= 1000 then return attr end
 
-    -- 2) Атрибуты на персонаже
     local char = LP.Character
     if char then
         local a2 = char:GetAttribute("BagCount") or char:GetAttribute("Coins") or char:GetAttribute("Bag")
         if type(a2) == "number" and a2 >= 0 and a2 <= 1000 then return a2 end
     end
 
-    -- 3) Поиск строго "X/40" в PlayerGui (как на скриншоте)
     local gui = LP:FindFirstChild("PlayerGui")
     if gui then
         for _, v in ipairs(gui:GetDescendants()) do
@@ -173,7 +169,6 @@ local function getBagCoinCount()
                 end
             end
         end
-        -- 4) Старый путь MM2 (на всякий случай)
         local mainGui = gui:FindFirstChild("MainGUI")
         if mainGui then
             local gameGui = mainGui:FindFirstChild("Game")
@@ -200,7 +195,7 @@ LP.CharacterAdded:Connect(function(char)
 end)
 
 -- ============================================================
--- HUD (Coin HUD)
+-- HUD
 -- ============================================================
 task.spawn(function()
     while true do
@@ -591,7 +586,7 @@ task.spawn(function()
 end)
 
 -- ============================================================
--- АВТОСМЕРТЬ (ИСПРАВЛЕНО)
+-- АВТОСМЕРТЬ
 -- ============================================================
 task.spawn(function()
     while true do
@@ -611,7 +606,9 @@ task.spawn(function()
     end
 end)
 
--- ==== ANTI-AFK (прыжок каждые 10 сек) ====
+-- ============================================================
+-- ANTI-AFK (прыжок каждые 10 сек)
+-- ============================================================
 LP.Idled:Connect(function()
     if CONFIG.AntiAFK then
         pcall(function()
@@ -659,7 +656,7 @@ RunService.Heartbeat:Connect(function()
 end)
 
 --============================================================
--- UI V74: ТЁМНЫЙ КРАСНЫЙ ДИЗАЙН + ПРОФИЛЬ + ДВИГАЕМАЯ КНОПКА
+-- UI V75: ТЁМНО-КРАСНАЯ ПАНЕЛЬ + КУРСОРЫ + ПРОФИЛЬ
 --============================================================
 local gui = Instance.new("ScreenGui")
 gui.Name = "ExsutClubUI"
@@ -682,11 +679,8 @@ openBtn.Visible = true
 openBtn.Active = true
 openBtn.Parent = gui
 Instance.new("UICorner", openBtn).CornerRadius = UDim.new(0, 8)
-local openStroke = Instance.new("UIStroke", openBtn)
-openStroke.Color = Color3.fromRGB(255, 50, 50)
-openStroke.Thickness = 1.5
+Instance.new("UIStroke", openBtn).Color = Color3.fromRGB(255, 50, 50)
 
--- Перетаскивание кнопки открытия
 local draggingBtn = false
 local dragStartBtn, startPosBtn
 openBtn.InputBegan:Connect(function(input)
@@ -695,9 +689,7 @@ openBtn.InputBegan:Connect(function(input)
         dragStartBtn = input.Position
         startPosBtn = openBtn.Position
         input.Changed:Connect(function()
-            if input.UserInputState == Enum.UserInputState.End then
-                draggingBtn = false
-            end
+            if input.UserInputState == Enum.UserInputState.End then draggingBtn = false end
         end)
     end
 end)
@@ -708,7 +700,7 @@ UIS.InputChanged:Connect(function(input)
     end
 end)
 
--- Основная панель (как на скриншоте 1)
+-- Основная панель
 local main = Instance.new("Frame")
 main.Size = UDim2.new(0, 620, 0, 460)
 main.Position = UDim2.new(0.5, -310, 0.5, -230)
@@ -720,11 +712,8 @@ main.ClipsDescendants = true
 main.Visible = false
 main.Parent = gui
 Instance.new("UICorner", main).CornerRadius = UDim.new(0, 14)
-local mainStroke = Instance.new("UIStroke", main)
-mainStroke.Color = Color3.fromRGB(255, 50, 50)
-mainStroke.Thickness = 1.5
+Instance.new("UIStroke", main).Color = Color3.fromRGB(255, 50, 50)
 
--- Верхняя полоса с названием ExsutClub | Script
 local topBar = Instance.new("Frame")
 topBar.Size = UDim2.new(1, 0, 0, 42)
 topBar.BackgroundColor3 = Color3.fromRGB(26, 18, 22)
@@ -757,9 +746,8 @@ Instance.new("UICorner", closeBtn).CornerRadius = UDim.new(0, 6)
 closeBtn.MouseButton1Click:Connect(function() main.Visible = false; openBtn.Visible = true end)
 openBtn.MouseButton1Click:Connect(function() main.Visible = true; openBtn.Visible = false end)
 
--- Боковое меню
 local sidebar = Instance.new("Frame")
-sidebar.Size = UDim2.new(0, 150, 1, -42)
+sidebar.Size = UDim2.new(0, 150, 1, -112)
 sidebar.Position = UDim2.new(0, 0, 0, 42)
 sidebar.BackgroundColor3 = Color3.fromRGB(25, 17, 22)
 sidebar.BackgroundTransparency = 0.2
@@ -772,7 +760,6 @@ sidebarLayout.SortOrder = Enum.SortOrder.LayoutOrder
 sidebarLayout.Parent = sidebar
 Instance.new("UIPadding", sidebar).PaddingTop = UDim.new(0, 10)
 
--- Контентная область
 local content = Instance.new("Frame")
 content.Size = UDim2.new(1, -160, 1, -120)
 content.Position = UDim2.new(0, 150, 0, 42)
@@ -802,16 +789,11 @@ local function createTab(name, icon, pageName)
         currentPage = pageName
         for _, v in ipairs(sidebar:GetChildren()) do
             if v:IsA("TextButton") then
-                if v.Text:find(pageName) then
-                    v.BackgroundColor3 = Color3.fromRGB(60, 25, 35)
-                else
-                    v.BackgroundColor3 = Color3.fromRGB(30, 20, 26)
-                end
+                if v.Text:find(pageName) then v.BackgroundColor3 = Color3.fromRGB(60, 25, 35)
+                else v.BackgroundColor3 = Color3.fromRGB(30, 20, 26) end
             end
         end
-        for pName, pFrame in pairs(pages) do
-            pFrame.Visible = (pName == pageName)
-        end
+        for pName, pFrame in pairs(pages) do pFrame.Visible = (pName == pageName) end
     end)
 end
 
@@ -834,8 +816,8 @@ local pageAim = createPage("Aim")
 local pageMisc = createPage("Misc")
 local pageFarm = createPage("Farm")
 local pageTeleport = createPage("Teleports")
-local pageSettings = createPage("Settings")
 local pageCursors = createPage("Cursors")
+local pageSettings = createPage("Settings")
 
 createTab("ESP", "👁", "ESP")
 createTab("Local Player", "🏃", "Local Player")
@@ -846,14 +828,12 @@ createTab("Farm", "💰", "Farm")
 createTab("Cursors", "🖱️", "Cursors")
 createTab("Settings", "⚙️", "Settings")
 
--- Функция создания переключателя (как на скрине)
 local function createToggle(parent, text, defaultState, callback)
     local frame = Instance.new("Frame", parent)
     frame.Size = UDim2.new(1, -10, 0, 38)
     frame.BackgroundColor3 = Color3.fromRGB(28, 20, 24)
     frame.BackgroundTransparency = 0.25
     Instance.new("UICorner", frame).CornerRadius = UDim.new(0, 8)
-
     local lbl = Instance.new("TextLabel", frame)
     lbl.Size = UDim2.new(1, -70, 1, 0)
     lbl.Position = UDim2.new(0, 12, 0, 0)
@@ -863,7 +843,6 @@ local function createToggle(parent, text, defaultState, callback)
     lbl.Font = Enum.Font.Gotham
     lbl.TextSize = 13
     lbl.TextXAlignment = Enum.TextXAlignment.Left
-
     local btn = Instance.new("TextButton", frame)
     btn.Size = UDim2.new(0, 44, 0, 22)
     btn.Position = UDim2.new(1, -54, 0.5, -11)
@@ -871,13 +850,11 @@ local function createToggle(parent, text, defaultState, callback)
     btn.Text = ""
     btn.Parent = frame
     Instance.new("UICorner", btn).CornerRadius = UDim.new(1, 0)
-
     local circle = Instance.new("Frame", btn)
     circle.Size = UDim2.new(0, 16, 0, 16)
     circle.Position = defaultState and UDim2.new(1, -18, 0.5, -8) or UDim2.new(0, 2, 0.5, -8)
     circle.BackgroundColor3 = Color3.new(1,1,1)
     Instance.new("UICorner", circle).CornerRadius = UDim.new(1, 0)
-
     btn.MouseButton1Click:Connect(function()
         defaultState = not defaultState
         btn.BackgroundColor3 = defaultState and Color3.fromRGB(255, 50, 50) or Color3.fromRGB(50, 45, 50)
@@ -904,7 +881,6 @@ local function createSlider(parent, text, min, max, default, callback)
     frame.BackgroundColor3 = Color3.fromRGB(28, 20, 24)
     frame.BackgroundTransparency = 0.25
     Instance.new("UICorner", frame).CornerRadius = UDim.new(0, 8)
-
     local lbl = Instance.new("TextLabel", frame)
     lbl.Size = UDim2.new(1, -20, 0, 20)
     lbl.Position = UDim2.new(0, 10, 0, 5)
@@ -914,24 +890,20 @@ local function createSlider(parent, text, min, max, default, callback)
     lbl.Font = Enum.Font.GothamBold
     lbl.TextSize = 12
     lbl.TextXAlignment = Enum.TextXAlignment.Left
-
     local bar = Instance.new("Frame", frame)
     bar.Size = UDim2.new(1, -20, 0, 6)
     bar.Position = UDim2.new(0, 10, 0, 32)
     bar.BackgroundColor3 = Color3.fromRGB(60, 50, 55)
     Instance.new("UICorner", bar).CornerRadius = UDim.new(1, 0)
-
     local fill = Instance.new("Frame", bar)
     fill.Size = UDim2.new((default - min)/(max - min), 0, 1, 0)
     fill.BackgroundColor3 = Color3.fromRGB(255, 50, 50)
     Instance.new("UICorner", fill).CornerRadius = UDim.new(1, 0)
-
     local knob = Instance.new("Frame", bar)
     knob.Size = UDim2.new(0, 14, 0, 14)
     knob.Position = UDim2.new((default - min)/(max - min), -7, 0.5, -7)
     knob.BackgroundColor3 = Color3.new(1,1,1)
     Instance.new("UICorner", knob).CornerRadius = UDim.new(1, 0)
-
     local dragging = false
     bar.InputBegan:Connect(function(input)
         if input.UserInputType == Enum.UserInputType.MouseButton1 then dragging = true end
@@ -957,7 +929,6 @@ local function createModeSelector(parent)
     frame.BackgroundColor3 = Color3.fromRGB(28, 20, 24)
     frame.BackgroundTransparency = 0.25
     Instance.new("UICorner", frame).CornerRadius = UDim.new(0, 8)
-
     local lbl = Instance.new("TextLabel", frame)
     lbl.Size = UDim2.new(1, -20, 0, 20)
     lbl.Position = UDim2.new(0, 10, 0, 5)
@@ -967,7 +938,6 @@ local function createModeSelector(parent)
     lbl.Font = Enum.Font.GothamBold
     lbl.TextSize = 12
     lbl.TextXAlignment = Enum.TextXAlignment.Left
-
     local btn = Instance.new("TextButton", frame)
     btn.Size = UDim2.new(1, -20, 0, 26)
     btn.Position = UDim2.new(0, 10, 0, 32)
@@ -977,7 +947,6 @@ local function createModeSelector(parent)
     btn.Font = Enum.Font.GothamBold
     btn.TextSize = 12
     Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 6)
-
     local modes = {"Classic", "LevelFarm", "CoinsOnly", "Safe"}
     local idx = 1
     btn.MouseButton1Click:Connect(function()
@@ -989,7 +958,7 @@ local function createModeSelector(parent)
 end
 
 -- ============================================================
--- ВКЛАДКИ И НАСТРОЙКИ
+-- НАСТРОЙКИ ВКЛАДОК
 -- ============================================================
 createToggle(pageESP, "Player ESP", CONFIG.ESP_Players, function(s) CONFIG.ESP_Players = s end)
 createToggle(pageESP, "Coin ESP", CONFIG.ESP_Coins, function(s) CONFIG.ESP_Coins = s end)
@@ -1053,32 +1022,52 @@ createButton(pageTeleport, "🔍 Найти пустой сервер (1-2 иг�
 end)
 
 -- ============================================================
--- ВКЛАДКА CURSORS (КАСТОМНЫЕ КУРСОРЫ)
+-- ВКЛАДКА CURSORS (35 ID С ALLTHINGS.HOW)
 -- ============================================================
--- ВАЖНО: Загрузи картинки курсоров в Roblox и вставь свои ID сюда!
 local CURSOR_LIST = {
-    {Name = "Нож", ID = "rbxassetid://137540618822053"},
-    {Name = "Перчатка", ID = "rbxassetid://137540618822053"},
-    {Name = "Зелье", ID = "rbxassetid://137540618822053"},
-    {Name = "Пончик", ID = "rbxassetid://137540618822053"},
-    {Name = "Кот", ID = "rbxassetid://137540618822053"},
-    {Name = "Клубника", ID = "rbxassetid://137540618822053"},
-    {Name = "Огурец", ID = "rbxassetid://137540618822053"},
-    {Name = "Солнце", ID = "rbxassetid://137540618822053"},
-    {Name = "Прицел", ID = "rbxassetid://137540618822053"},
-    {Name = "Глаз", ID = "rbxassetid://137540618822053"},
-    {Name = "Звезда", ID = "rbxassetid://137540618822053"},
-    {Name = "Меч", ID = "rbxassetid://137540618822053"},
+    {Name = "Red Dot", ID = "rbxassetid://412284862"},
+    {Name = "Pentagram", ID = "rbxassetid://51838212"},
+    {Name = "Small Scope", ID = "rbxassetid://1827745860"},
+    {Name = "Big Scope", ID = "rbxassetid://2555584348"},
+    {Name = "Diamond", ID = "rbxassetid://61210994"},
+    {Name = "Sun-like", ID = "rbxassetid://2747009680"},
+    {Name = "Landscape", ID = "rbxassetid://42341278"},
+    {Name = "Red Round", ID = "rbxassetid://1012273002"},
+    {Name = "Turtle", ID = "rbxassetid://7590894535"},
+    {Name = "Medium Round", ID = "rbxassetid://1478500977"},
+    {Name = "Shoot Guy", ID = "rbxassetid://8680062686"},
+    {Name = "Funny Frog", ID = "rbxassetid://10763952275"},
+    {Name = "Hello Kitty", ID = "rbxassetid://10973237327"},
+    {Name = "Pink Bear", ID = "rbxassetid://11150110589"},
+    {Name = "Hello Kitty 2", ID = "rbxassetid://11710308636"},
+    {Name = "Hello Kitty 3", ID = "rbxassetid://11716290197"},
+    {Name = "Star", ID = "rbxassetid://11716557686"},
+    {Name = "Star 2", ID = "rbxassetid://11716560177"},
+    {Name = "Donut", ID = "rbxassetid://11717093063"},
+    {Name = "Hello Kitty 4", ID = "rbxassetid://11717813996"},
+    {Name = "Heart", ID = "rbxassetid://11722368307"},
+    {Name = "Heart 2", ID = "rbxassetid://11722865980"},
+    {Name = "Eye", ID = "rbxassetid://12534101433"},
+    {Name = "Sonic", ID = "rbxassetid://12233185690"},
+    {Name = "Eye 2", ID = "rbxassetid://12232793816"},
+    {Name = "Snowflake", ID = "rbxassetid://11780968239"},
+    {Name = "Koopa", ID = "rbxassetid://4876554"},
+    {Name = "Sketch", ID = "rbxassetid://1143727"},
+    {Name = "Slipknot", ID = "rbxassetid://9967264"},
+    {Name = "White Square", ID = "rbxassetid://9967234"},
+    {Name = "Star Wars", ID = "rbxassetid://5462831"},
+    {Name = "Hairdryer", ID = "rbxassetid://12356743"},
+    {Name = "Triskelion", ID = "rbxassetid://7643532"},
+    {Name = "Hand", ID = "rbxassetid://63627885"},
 }
 
 local function applyCursor(id)
     if id == "" then
         UIS.MouseIconEnabled = true
-        CONFIG.Cursor = ""
+        UIS.MouseIcon = ""
     else
         UIS.MouseIcon = id
         UIS.MouseIconEnabled = true
-        CONFIG.Cursor = id
     end
 end
 
@@ -1086,12 +1075,11 @@ createButton(pageCursors, "Сбросить курсор (стандартный
     applyCursor("")
 end)
 
--- Сетка курсоров
 local cursorGrid = Instance.new("Frame", pageCursors)
-cursorGrid.Size = UDim2.new(1, -10, 0, 260)
+cursorGrid.Size = UDim2.new(1, -10, 0, 600)
 cursorGrid.BackgroundTransparency = 1
 local gridLayout = Instance.new("UIGridLayout", cursorGrid)
-gridLayout.CellSize = UDim2.new(0, 70, 0, 80)
+gridLayout.CellSize = UDim2.new(0, 78, 0, 86)
 gridLayout.CellPadding = UDim2.new(0, 8, 0, 8)
 gridLayout.SortOrder = Enum.SortOrder.LayoutOrder
 
@@ -1101,8 +1089,8 @@ for _, c in ipairs(CURSOR_LIST) do
     btn.Text = ""
     Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 8)
     local img = Instance.new("ImageLabel", btn)
-    img.Size = UDim2.new(0, 50, 0, 50)
-    img.Position = UDim2.new(0.5, -25, 0, 5)
+    img.Size = UDim2.new(0, 52, 0, 52)
+    img.Position = UDim2.new(0.5, -26, 0, 5)
     img.BackgroundTransparency = 1
     img.Image = c.ID
     img.ScaleType = Enum.ScaleType.Fit
@@ -1120,7 +1108,7 @@ for _, c in ipairs(CURSOR_LIST) do
 end
 
 -- ============================================================
--- ПРОФИЛЬ ИГРОКА ВНИЗУ ПАНЕЛИ + TELEGRAM
+-- ПРОФИЛЬ ИГРОКА ВНИЗУ + TELEGRAM
 -- ============================================================
 local profilePanel = Instance.new("Frame", main)
 profilePanel.Size = UDim2.new(1, 0, 0, 70)
@@ -1189,4 +1177,4 @@ LP:GetPropertyChangedSignal("DisplayName"):Connect(function()
 end)
 
 pages["ESP"].Visible = true
-print("✅ ExsutClub V74 PUBLIC RELEASE загружен! Новая панель, курсоры, профиль, исправленная автосмерть.")
+print("✅ ExsutClub V75 FINAL загружен! 35 курсоров вшиты, панель, профиль, исправленная автосмерть.")
