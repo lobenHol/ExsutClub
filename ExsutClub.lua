@@ -1,7 +1,7 @@
 --====================================================================
---  ExsutClub | Script (V75 FINAL PUBLIC)
---  Новая тёмно-красная панель | Профиль | Двигаемая кнопка
---  Курсоры (35 ID с allthings.how) | Исправленная AutoDeath | AutoFarm
+--  ExsutClub | Script (V76 FULL FIXED)
+--  AutoFarm (таймаут, защита от зависания) | AutoDeath | Anti-AFK
+--  Курсоры + авто-перезапись | Панель + профиль + двигаемая кнопка
 --====================================================================
 if _G.ExsutClubLoaded then return end
 _G.ExsutClubLoaded = true
@@ -41,6 +41,9 @@ local CONFIG = {
     FPSBoost = false,
     CoinHUD = true,
     AutoRejoin = false,
+    RoundDuration = 120,
+    CoinsPerRound = 40,
+    AutoKnockback = true,
 }
 
 local collected = {}
@@ -48,6 +51,8 @@ local highlights = {}
 local coinHighlights = {}
 local roleCache = {}
 local currentTarget = nil
+local lastTarget = nil
+local targetStartTime = 0
 local originalSizes = {}
 local antiMurdererCooldown = 0
 local lastCoinScan = 0
@@ -58,6 +63,7 @@ local manualVel = nil
 local flyVel = nil
 local alignPos = nil
 local alignAttachment = nil
+local currentCursorID = ""
 
 -- ============================================================
 -- ДВИЖЕНИЕ АВТОФАРМА
@@ -97,12 +103,23 @@ local function cleanHighlights(tbl)
     end
 end
 
+-- ============================================================
+-- ОСЛАБЛЕННАЯ ПРОВЕРКА ЛОББИ (не ловит чужие надписи)
+-- ============================================================
 local function isInLobby()
-    local gui = LP:FindFirstChild("PlayerGui")
-    if not gui then return true end
-    for _, v in ipairs(gui:GetDescendants()) do
-        if v:IsA("TextLabel") and (v.Text:find("Игра начинается") or v.Text:find("Waiting for your turn")) then
-            return true
+    local pgui = LP:FindFirstChild("PlayerGui")
+    if not pgui then return true end
+    local mainGui = pgui:FindFirstChild("MainGUI")
+    if mainGui then
+        local lobby = mainGui:FindFirstChild("Lobby")
+        if lobby and lobby.Visible then return true end
+    end
+    for _, v in ipairs(pgui:GetDescendants()) do
+        if v:IsA("TextLabel") and v.Visible then
+            local abs = v.AbsolutePosition
+            if abs.Y < 200 and (v.Text:find("Waiting for your turn") or v.Text:find("Игра начинается")) then
+                return true
+            end
         end
     end
     return false
@@ -146,7 +163,7 @@ local function detectRole(plr)
 end
 
 -- ============================================================
--- ИСПРАВЛЕННЫЙ ПОДСЧЁТ МОНЕТ (AutoDeath)
+-- ПОДСЧЁТ МОНЕТ (AutoDeath)
 -- ============================================================
 local function getBagCoinCount()
     local attr = LP:GetAttribute("BagCount") or LP:GetAttribute("Coins") or LP:GetAttribute("Bag") or LP:GetAttribute("CoinCount")
@@ -190,7 +207,8 @@ end
 LP.CharacterAdded:Connect(function(char)
     stopFarmMovement()
     if manualVel then manualVel:Destroy(); manualVel = nil end
-    currentTarget = nil; collected = {}; roleCache = {}; antiMurdererCooldown = 0; levelFarmActive = false
+    currentTarget = nil; lastTarget = nil; targetStartTime = 0
+    collected = {}; roleCache = {}; antiMurdererCooldown = 0; levelFarmActive = false
     char:WaitForChild("HumanoidRootPart", 5)
 end)
 
@@ -456,7 +474,7 @@ RunService.RenderStepped:Connect(function()
 end)
 
 -- ============================================================
--- АВТОФАРМ
+-- АВТОФАРМ (С ТАЙМАУТОМ И ЗАЩИТОЙ ОТ ЗАВИСАНИЯ)
 -- ============================================================
 task.spawn(function()
     while true do
@@ -466,6 +484,7 @@ task.spawn(function()
                 currentTarget = nil; levelFarmActive = false
                 task.wait(0.5); continue
             end
+
             if CONFIG.FarmMode == "LevelFarm" and levelFarmActive then
                 local myRole = detectRole(LP)
                 local char = LP.Character
@@ -530,16 +549,27 @@ task.spawn(function()
                     task.wait(3); collected = {}; levelFarmActive = false; continue
                 end
             end
+
+            local char = LP.Character
+            local hrp = char and char:FindFirstChild("HumanoidRootPart")
+            local hum = char and char:FindFirstChildOfClass("Humanoid")
+            if not char or not hrp or not hum or hum.Health <= 0 then
+                stopFarmMovement()
+                currentTarget = nil
+                task.wait(0.3); continue
+            end
+
+            if alignPos and alignPos.Parent ~= hrp then
+                stopFarmMovement()
+            end
+
             refreshCoinCache()
             if #coinCache == 0 then
                 if CONFIG.FarmMode == "LevelFarm" and CONFIG.AutoDeath and getBagCoinCount() >= CONFIG.AutoDeathBagLimit then levelFarmActive = true end
                 stopFarmMovement()
                 task.wait(0.3); continue
             end
-            local hrp = LP.Character and LP.Character:FindFirstChild("HumanoidRootPart")
-            if not hrp then stopFarmMovement(); currentTarget = nil; task.wait(0.2); continue end
-            local hum = LP.Character:FindFirstChildOfClass("Humanoid")
-            if not hum or hum.Health <= 0 then stopFarmMovement(); currentTarget = nil; task.wait(0.3); continue end
+
             local murderers = {}
             for _, plr in ipairs(Players:GetPlayers()) do
                 if plr ~= LP and plr.Character and detectRole(plr) == "Murderer" then
@@ -547,29 +577,53 @@ task.spawn(function()
                     if mhrp then table.insert(murderers, mhrp.Position) end
                 end
             end
-            if currentTarget and (not currentTarget.Parent or collected[currentTarget]) then currentTarget = nil; stopFarmMovement() end
+
+            if currentTarget and (not currentTarget.Parent or collected[currentTarget]) then
+                currentTarget = nil
+                stopFarmMovement()
+            end
+
             local best, bestDist = nil, math.huge
             for _, c in ipairs(coinCache) do
                 if c.Parent and not collected[c] then
                     local d = (c.Position - hrp.Position).Magnitude
                     local tooClose = false
                     if CONFIG.FarmMode == "Safe" then
-                        for _, mpos in ipairs(murderers) do if (c.Position - mpos).Magnitude < 18 then tooClose = true; break end end
+                        for _, mpos in ipairs(murderers) do
+                            if (c.Position - mpos).Magnitude < 18 then tooClose = true; break end
+                        end
                     end
                     if not tooClose and d < bestDist then bestDist = d; best = c end
                 end
             end
             if not best then
                 for _, c in ipairs(coinCache) do
-                    if c.Parent and not collected[c] then local d = (c.Position - hrp.Position).Magnitude; if d < bestDist then bestDist = d; best = c end end
+                    if c.Parent and not collected[c] then
+                        local d = (c.Position - hrp.Position).Magnitude
+                        if d < bestDist then bestDist = d; best = c end
+                    end
                 end
             end
-            currentTarget = best
+
+            if best ~= currentTarget then
+                currentTarget = best
+                targetStartTime = tick()
+            end
+
+            if currentTarget and tick() - targetStartTime > 5 then
+                currentTarget = nil
+                stopFarmMovement()
+                task.wait(0.2); continue
+            end
+
             if currentTarget then
                 local dist = (currentTarget.Position - hrp.Position).Magnitude
                 if dist < 3 then
                     stopFarmMovement()
-                    task.wait(0.1); collected[currentTarget] = true; currentTarget = nil; task.wait(0.03)
+                    task.wait(0.1)
+                    collected[currentTarget] = true
+                    currentTarget = nil
+                    task.wait(0.03)
                 else
                     updateFarmMovement(currentTarget.Position)
                     task.wait(0.04)
@@ -580,7 +634,8 @@ task.spawn(function()
             end
         else
             stopFarmMovement()
-            currentTarget = nil; levelFarmActive = false; task.wait(0.5)
+            currentTarget = nil; levelFarmActive = false
+            task.wait(0.5)
         end
     end
 end)
@@ -637,6 +692,29 @@ task.spawn(function()
     end
 end)
 
+-- ============================================================
+-- ANTI-KNOCKBACK (не отлетать от выстрелов/ножа)
+-- ============================================================
+RunService.Heartbeat:Connect(function()
+    if not CONFIG.AutoKnockback then return end
+    local char = LP.Character
+    if not char then return end
+    local hrp = char:FindFirstChild("HumanoidRootPart")
+    if not hrp then return end
+    if not CONFIG.Fly then
+        local vel = hrp.AssemblyLinearVelocity
+        if vel.Magnitude > CONFIG.Speed * 1.2 then
+            hrp.AssemblyLinearVelocity = Vector3.new(0, 0, 0)
+        end
+    end
+    if CONFIG.AutoFarm and currentTarget and currentTarget.Parent and not collected[currentTarget] then
+        local dist = (currentTarget.Position - hrp.Position).Magnitude
+        if dist > 5 and dist < 80 then
+            updateFarmMovement(currentTarget.Position)
+        end
+    end
+end)
+
 -- Анти-Мардер
 RunService.Heartbeat:Connect(function()
     if not CONFIG.AntiMurderer or CONFIG.AutoFarm then return end
@@ -656,7 +734,7 @@ RunService.Heartbeat:Connect(function()
 end)
 
 --============================================================
--- UI V75: ТЁМНО-КРАСНАЯ ПАНЕЛЬ + КУРСОРЫ + ПРОФИЛЬ
+-- UI V76
 --============================================================
 local gui = Instance.new("ScreenGui")
 gui.Name = "ExsutClubUI"
@@ -664,7 +742,6 @@ gui.ResetOnSpawn = false
 gui.IgnoreGuiInset = true
 gui.Parent = LP:WaitForChild("PlayerGui")
 
--- Двигаемая прямоугольная кнопка открытия
 local openBtn = Instance.new("TextButton")
 openBtn.Name = "OpenBtn"
 openBtn.Size = UDim2.new(0, 170, 0, 42)
@@ -700,7 +777,6 @@ UIS.InputChanged:Connect(function(input)
     end
 end)
 
--- Основная панель
 local main = Instance.new("Frame")
 main.Size = UDim2.new(0, 620, 0, 460)
 main.Position = UDim2.new(0.5, -310, 0.5, -230)
@@ -981,6 +1057,7 @@ createToggle(pageMisc, "FPS Boost", CONFIG.FPSBoost, function(s) CONFIG.FPSBoost
 createToggle(pageMisc, "Coin HUD", CONFIG.CoinHUD, function(s) CONFIG.CoinHUD = s end)
 createToggle(pageMisc, "Anti-AFK", CONFIG.AntiAFK, function(s) CONFIG.AntiAFK = s end)
 createToggle(pageMisc, "GodMode", CONFIG.GodMode, function(s) CONFIG.GodMode = s end)
+createToggle(pageMisc, "Anti-Knockback", CONFIG.AutoKnockback, function(s) CONFIG.AutoKnockback = s end)
 
 createToggle(pageFarm, "Auto Farm", CONFIG.AutoFarm, function(s) CONFIG.AutoFarm = s end)
 createModeSelector(pageFarm)
@@ -1022,7 +1099,7 @@ createButton(pageTeleport, "🔍 Найти пустой сервер (1-2 иг�
 end)
 
 -- ============================================================
--- ВКЛАДКА CURSORS (35 ID С ALLTHINGS.HOW)
+-- ВКЛАДКА CURSORS (35 ID)
 -- ============================================================
 local CURSOR_LIST = {
     {Name = "Red Dot", ID = "rbxassetid://412284862"},
@@ -1062,11 +1139,12 @@ local CURSOR_LIST = {
 }
 
 local function applyCursor(id)
-    if id == "" then
+    currentCursorID = id or ""
+    if currentCursorID == "" then
         UIS.MouseIconEnabled = true
         UIS.MouseIcon = ""
     else
-        UIS.MouseIcon = id
+        UIS.MouseIcon = currentCursorID
         UIS.MouseIconEnabled = true
     end
 end
@@ -1106,6 +1184,19 @@ for _, c in ipairs(CURSOR_LIST) do
         applyCursor(c.ID)
     end)
 end
+
+-- Авто-перезапись курсора
+task.spawn(function()
+    while true do
+        task.wait(0.5)
+        if currentCursorID ~= "" then
+            if UIS.MouseIcon ~= currentCursorID then
+                UIS.MouseIcon = currentCursorID
+                UIS.MouseIconEnabled = true
+            end
+        end
+    end
+end)
 
 -- ============================================================
 -- ПРОФИЛЬ ИГРОКА ВНИЗУ + TELEGRAM
@@ -1177,4 +1268,4 @@ LP:GetPropertyChangedSignal("DisplayName"):Connect(function()
 end)
 
 pages["ESP"].Visible = true
-print("✅ ExsutClub V75 FINAL загружен! 35 курсоров вшиты, панель, профиль, исправленная автосмерть.")
+print("✅ ExsutClub V76 загружен! Автофарм с таймаутом, курсоры, анти-нокбек, профиль.")
