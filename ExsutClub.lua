@@ -1,6 +1,6 @@
 --====================================================================
---  ExsutClub | Script (V93 FULL — ZYNIC + ALL FEATURES)
---  Полный код. Если обрежется — напиши "продолжи"
+--  ExsutClub | Script (V94 FULL — EXSUT FARM)
+--  Автофарм: встроенный Octree, без loadstring
 --====================================================================
 if _G.ExsutClubLoaded then return end
 _G.ExsutClubLoaded = true
@@ -26,7 +26,7 @@ local LOC = {
         rules = "Правила", leaders = "Лидеры", esp = "ESP", localp = "Локалка",
         aim = "Аим", misc = "Разное", teleport = "Телепорт", farm = "Фарм",
         cursors = "Курсоры", settings = "Настройки",
-        autofarm = "Авто Фарм (Zynic)", speed = "⚡ Скорость",
+        autofarm = "Авто Фарм (Exsut)", speed = "⚡ Скорость",
         autodeath = "Авто-Смерть (40)", antimurder = "Анти-Мардер",
         playeresp = "Player ESP", coinesp = "Coin ESP", gunesp = "Gun ESP", exsuttags = "Метки Exsut",
         speedhack = "Speed Hack", infjump = "Бесконечный прыжок", fly = "Fly + Noclip",
@@ -43,15 +43,14 @@ local LOC = {
         calc = "📊 Калькулятор", rounds = "Раундов", totalrounds = "Всего за раунды",
         avg = "Среднее за раунд", to1k = "До 1000", to5k = "До 5000", to10k = "До 10000",
         rejoin = "🔄 Rejoin", serverhop = "🌐 Server Hop (8+)", empty = "🔍 Пустой сервер",
-        online = "● ONLINE", cursorDot = "Точка", cursorTri = "Треугольник",
-        cursorSq = "Квадрат", cursorSqCross = "Квадрат+Прицел", cursorCross = "Прицел",
+        online = "● ONLINE",
     },
     en = {
         title = "❄ ExsutClub | Script ❄",
         rules = "Rules", leaders = "Leaders", esp = "ESP", localp = "Local",
         aim = "Aim", misc = "Misc", teleport = "Teleport", farm = "Farm",
         cursors = "Cursors", settings = "Settings",
-        autofarm = "Auto Farm (Zynic)", speed = "⚡ Speed",
+        autofarm = "Auto Farm (Exsut)", speed = "⚡ Speed",
         autodeath = "Auto Death (40)", antimurder = "Anti-Murderer",
         playeresp = "Player ESP", coinesp = "Coin ESP", gunesp = "Gun ESP", exsuttags = "Exsut Tags",
         speedhack = "Speed Hack", infjump = "Infinite Jump", fly = "Fly + Noclip",
@@ -68,8 +67,7 @@ local LOC = {
         calc = "📊 Calculator", rounds = "Rounds", totalrounds = "Total for rounds",
         avg = "Average per round", to1k = "To 1000", to5k = "To 5000", to10k = "To 10000",
         rejoin = "🔄 Rejoin", serverhop = "🌐 Server Hop (8+)", empty = "🔍 Empty Server",
-        online = "● ONLINE", cursorDot = "Dot", cursorTri = "Triangle",
-        cursorSq = "Square", cursorSqCross = "Square+Cross", cursorCross = "Cross",
+        online = "● ONLINE",
     }
 }
 local function t(key) return (LOC[LANG] and LOC[LANG][key]) or key end
@@ -92,7 +90,6 @@ local CONFIG = {
     FOVColor = Color3.fromRGB(255, 50, 50), FOVTransparency = 0.6,
     ShowTimer = true, ExsutTags = true, AutoEquip = false, ProximityKnife = false,
     SprintWhenChased = false, AutoSave = true, SnowOnMap = false, SnowOnPanel = true,
-    CursorType = "dot", CursorColor = Color3.fromRGB(255, 255, 255),
 }
 
 local collected, highlights, coinHighlights, roleCache = {}, {}, {}, {}
@@ -102,11 +99,8 @@ local coinCache = {}
 local hudLabel, manualVel = nil, nil
 local isInLobbyCache = true
 local tagGuis, snowEmitters = {}, {}
-local panelSnowParts, panelSnowGui = {}, nil
 local leaderboardData, leaderboardUI = {}, nil
-local cursorPreview, cursorOverlay, cursorConnection = nil, nil, nil
 local totalCoins, dailyCoins = 0, {}
-local totalCoinsLabel, graphFrame, graphBars = nil, nil, {}
 local fovFrame, fovStroke = nil, nil
 local lastHrpPos = Vector3.new(0, 0, 0)
 local lastCheckTime = 0
@@ -117,9 +111,50 @@ local timerLabel = nil
 local autoFarmToggleRef = nil
 
 -- ============================================================
--- ZYNIC FARM v2
+-- ВСТРОЕННЫЙ УПРОЩЁННЫЙ OCTREE (без loadstring)
 -- ============================================================
-local Octree = loadstring(game:HttpGet("https://raw.githubusercontent.com/Sleitnick/rbxts-octo-tree/main/src/init.lua", true))()
+local Octree = {}
+Octree.__index = Octree
+function Octree.new()
+    return setmetatable({nodes = {}}, Octree)
+end
+function Octree:ClearAllNodes()
+    self.nodes = {}
+end
+function Octree:CreateNode(position, object)
+    table.insert(self.nodes, {Position = position, Object = object})
+end
+function Octree:RemoveNode(node)
+    for i, n in ipairs(self.nodes) do
+        if n == node or n.Object == node.Object then
+            table.remove(self.nodes, i)
+            return
+        end
+    end
+end
+function Octree:FindFirstNode(object)
+    for _, n in ipairs(self.nodes) do
+        if n.Object == object then return n end
+    end
+    return nil
+end
+function Octree:GetNearest(position, radius, maxCount)
+    local result = {}
+    for _, n in ipairs(self.nodes) do
+        local d = (n.Position - position).Magnitude
+        if d <= radius then
+            table.insert(result, {Distance = d, Object = n.Object, Position = n.Position})
+        end
+    end
+    table.sort(result, function(a, b) return a.Distance < b.Distance end)
+    local out = {}
+    for i = 1, math.min(maxCount or 1, #result) do out[i] = result[i] end
+    return out
+end
+
+-- ============================================================
+-- EXSUT FARM (бывший Zynic)
+-- ============================================================
 local rt = {}
 rt.Players = Players
 rt.player = LP
@@ -133,7 +168,7 @@ rt.touchedCoins = {}
 rt.positionChangeConnections = setmetatable({}, { __mode = "v" })
 rt.Added = nil
 rt.Removing = nil
-rt.MainGUI = LP.PlayerGui.MainGUI or LP.PlayerGui:WaitForChild("MainGUI")
+rt.MainGUI = LP.PlayerGui:FindFirstChild("MainGUI") or LP.PlayerGui:WaitForChild("MainGUI", 10)
 rt.farmRunning = false
 rt.farmThread = nil
 
@@ -228,11 +263,22 @@ local function moveToPositionSlowly(targetPosition, duration)
 end
 local function collectCoins()
     rt.coinContainer = rt:Map() and rt:Map():FindFirstChild("CoinContainer")
-    if not rt.coinContainer then return end
+    if not rt.coinContainer then
+        warn("❌ CoinContainer не найден — автофарм не запустится")
+        rt.farmRunning = false
+        return
+    end
     rt.waypoint = rt:Character():GetPivot()
     populateOctree()
     while rt.farmRunning do
-        if rt.MainGUI:WaitForChild("Game").CoinBags.Container.SnowToken.FullBagIcon.Visible then break end
+        if rt.MainGUI and rt.MainGUI:FindFirstChild("Game") then
+            local gameGui = rt.MainGUI.Game
+            local coinBags = gameGui:FindFirstChild("CoinBags")
+            local container = coinBags and coinBags:FindFirstChild("Container")
+            local snowToken = container and container:FindFirstChild("SnowToken")
+            local fullIcon = snowToken and snowToken:FindFirstChild("FullBagIcon")
+            if fullIcon and fullIcon.Visible then break end
+        end
         local nearestNode = rt.octree:GetNearest(rt:Character().PrimaryPart.Position, rt.radius, 1)[1]
         if nearestNode then
             local closestCoin = nearestNode.Object
@@ -254,6 +300,20 @@ local function collectCoins()
 end
 local function startZynicFarm()
     if rt.farmRunning then return end
+    local map = rt:Map()
+    if not map then
+        warn("❌ Карта не найдена — автофарм не запустится. Запусти скрипт в лобби и дождись раунда.")
+        return
+    end
+    local cc = map:FindFirstChild("CoinContainer")
+    if not cc then
+        warn("❌ CoinContainer не найден — автофарм не запустится")
+        return
+    end
+    if not rt.MainGUI then
+        warn("❌ MainGUI не найден — автофарм не запустится")
+        return
+    end
     rt.farmRunning = true
     rt.farmThread = coroutine.create(collectCoins)
     coroutine.resume(rt.farmThread)
@@ -326,7 +386,6 @@ local function getBagCoinCount()
     if type(attr) == "number" and attr >= 0 and attr <= 1000 then return attr end
     return 0
 end
-
 -- ============================================================
 -- ЛИДЕРБОРД
 -- ============================================================
@@ -469,6 +528,7 @@ task.spawn(function()
         end
     end
 end)
+
 -- ============================================================
 -- АИМ, KILLAURA, GODMODE, HITBOX
 -- ============================================================
@@ -781,7 +841,6 @@ if CONFIG.AutoSave then
         end
     end)
 end
-
 --============================================================
 -- UI ОСНОВА
 --============================================================
@@ -961,6 +1020,7 @@ local function createPage(name)
     pages[name] = frame
     return frame
 end
+
 local pageRules = createPage("Rules")
 local pageLeaderboard = createPage("Leaderboard")
 local pageESP = createPage("ESP")
@@ -1199,7 +1259,7 @@ createToggle(pageMisc, t("autosave"), CONFIG.AutoSave, function(s) CONFIG.AutoSa
 -- ============================================================
 -- FARM
 -- ============================================================
-createLabel(pageFarm, "— АВТОФАРМ (ZYNIC) —")
+createLabel(pageFarm, "— АВТОФАРМ (EXSUT) —")
 local farmBtn = createToggle(pageFarm, t("autofarm"), false, function(s)
     CONFIG.AutoFarm = s
     if s then startZynicFarm() else stopZynicFarm() end
@@ -1236,7 +1296,6 @@ end)
 
 createToggle(pageSettings, t("snowmap"), CONFIG.SnowOnMap, function(s) CONFIG.SnowOnMap = s end)
 createToggle(pageSettings, t("snowpanel"), CONFIG.SnowOnPanel, function(s) CONFIG.SnowOnPanel = s end)
-
 -- ============================================================
 -- ПРОФИЛЬ
 -- ============================================================
@@ -1369,4 +1428,4 @@ task.spawn(function()
     end
 end)
 
-print("✅ ExsutClub V93 FULL загружен! Zynic Farm + все функции.")
+print("✅ ExsutClub V94 FULL загружен! Exsut Farm + все функции.")
