@@ -1,5 +1,6 @@
 --====================================================================
---  ExsutClub | Script (V98 FULL — FARM + DEATH + PROFILE + GRAPH)
+--  ExsutClub | Script (V99 FULL — FARM FIX + DEATH + PROFILE + GRAPH)
+--  Исправлено: зависание фарма (heartbeat), автосмерть, профиль, диаграмма
 --====================================================================
 if _G.ExsutClubLoaded then return end
 _G.ExsutClubLoaded = true
@@ -281,11 +282,17 @@ local function startZynicFarm()
     local cc = rt:GetCoinContainer()
     if not cc then
         warn("❌ CoinContainer не найден — подожди и попробуй снова")
+        rt.farmRunning = false
         return
     end
     if not rt.MainGUI then
         warn("❌ MainGUI не найден")
+        rt.farmRunning = false
         return
+    end
+    if rt.farmThread then
+        pcall(function() coroutine.close(rt.farmThread) end)
+        rt.farmThread = nil
     end
     rt.farmRunning = true
     lastFarmMove = tick()
@@ -294,7 +301,10 @@ local function startZynicFarm()
 end
 local function stopZynicFarm()
     rt.farmRunning = false
-    if rt.farmThread then pcall(function() coroutine.close(rt.farmThread) end); rt.farmThread = nil end
+    if rt.farmThread then
+        pcall(function() coroutine.close(rt.farmThread) end)
+        rt.farmThread = nil
+    end
     for _, connection in pairs(rt.positionChangeConnections) do rt.Disconnect(connection) end
     rt.Disconnect(rt.Added)
     rt.Disconnect(rt.Removing)
@@ -306,18 +316,26 @@ task.spawn(function()
     while true do
         task.wait(2)
         if CONFIG.AutoFarm and not isInLobbyCache then
-            if rt.farmRunning then
-                if tick() - lastFarmMove > 5 then
-                    farmRestartCount = farmRestartCount + 1
-                    stopZynicFarm()
-                    task.wait(0.3)
-                    startZynicFarm()
-                end
+            local threadDead = false
+            if rt.farmThread == nil then
+                threadDead = true
             else
-                if tick() - lastFarmMove > 2 and farmRestartCount < 30 then
+                local ok, status = pcall(function() return coroutine.status(rt.farmThread) end)
+                if not ok or status == "dead" then
+                    threadDead = true
+                end
+            end
+            if threadDead or not rt.farmRunning then
+                if farmRestartCount < 30 then
                     farmRestartCount = farmRestartCount + 1
+                    rt.farmRunning = false
                     startZynicFarm()
                 end
+            elseif tick() - lastFarmMove > 4 then
+                farmRestartCount = farmRestartCount + 1
+                stopZynicFarm()
+                task.wait(0.3)
+                startZynicFarm()
             end
         else
             farmRestartCount = 0
@@ -1628,4 +1646,4 @@ task.spawn(function()
     end
 end)
 
-print("✅ ExsutClub V98 FULL загружен! Фарм/Смерть/Профиль/Диаграмма — исправлены.")
+print("✅ ExsutClub V99 FULL загружен! Фарм/Смерть/Профиль/Диаграмма — исправлены.")
