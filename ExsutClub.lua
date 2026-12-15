@@ -1,6 +1,5 @@
 --====================================================================
---  ExsutClub | Script (V95 FULL — FARM FIX + SPEED + PROFIT + PROFILE)
---  Полный код (Часть 1 + Часть 2)
+--  ExsutClub | Script (V98 FULL — FARM + DEATH + PROFILE + GRAPH)
 --====================================================================
 if _G.ExsutClubLoaded then return end
 _G.ExsutClubLoaded = true
@@ -153,20 +152,9 @@ rt.farmRunning = false
 rt.farmThread = nil
 
 function rt:Character() return self.player.Character or self.player.CharacterAdded:Wait() end
-function rt:Map()
-    for _, v in workspace:GetDescendants() do
-        if v:IsA("Model") and v.Name == "Base" then return v.Parent end
-    end
-    return nil
-end
 function rt:GetCoinContainer()
-    local map = rt:Map()
-    if map then
-        local cc = map:FindFirstChild("CoinContainer", true)
-        if cc then return cc end
-    end
     for _, v in workspace:GetDescendants() do
-        if v.Name == "CoinContainer" then return v end
+        if v.Name == "CoinContainer" or v.Name:lower():find("coincontainer") then return v end
     end
     return nil
 end
@@ -266,12 +254,15 @@ local function collectCoins()
             local fullIcon = snowToken and snowToken:FindFirstChild("FullBagIcon")
             if fullIcon and fullIcon.Visible then break end
         end
-        local nearestNode = rt.octree:GetNearest(rt:Character().PrimaryPart.Position, rt.radius, 1)[1]
+        local char = rt:Character()
+        local hrp = char and char.PrimaryPart
+        if not hrp then task.wait(0.5); continue end
+        local nearestNode = rt.octree:GetNearest(hrp.Position, rt.radius, 1)[1]
         if nearestNode then
             local closestCoin = nearestNode.Object
-            if not isCoinTouched(closestCoin) then
+            if closestCoin and closestCoin.Parent and not isCoinTouched(closestCoin) then
                 local closestCoinPosition = closestCoin.Position
-                local distance = (rt:Character().PrimaryPart.Position - closestCoinPosition).Magnitude
+                local distance = (hrp.Position - closestCoinPosition).Magnitude
                 local duration = distance / rt.walkspeed
                 moveToPositionSlowly(closestCoinPosition, duration)
                 markCoinAsTouched(closestCoin)
@@ -835,6 +826,9 @@ if CONFIG.AutoSave then
     end)
 end
 
+-- ============================================================
+-- UI
+-- ============================================================
 local gui = Instance.new("ScreenGui")
 gui.Name = "ExsutClubUI"
 gui.ResetOnSpawn = false
@@ -1634,4 +1628,4 @@ task.spawn(function()
     end
 end)
 
-print("✅ ExsutClub V95 FULL загружен! Фикс фарма + скорость + профит + профиль.")
+print("✅ ExsutClub V98 FULL загружен! Фарм/Смерть/Профиль/Диаграмма — исправлены.")
