@@ -1,7 +1,6 @@
 --====================================================================
---  ExsutClub | Script (V100 FULL — ФИНАЛЬНЫЙ ФИКС ЗАВИСАНИЯ ФАРМА)
---  Исправлено: зависание фарма (heartbeat + coroutine.status),
---  автосмерть, профиль, диаграмма
+--  ExsutClub | Script (V101 FULL — ФИНАЛЬНЫЙ ФИКС ЗАВИСАНИЯ ФАРМА)
+--  lastFarmMove обновляется в паузах, heartbeat не трогает живой поток
 --====================================================================
 if _G.ExsutClubLoaded then return end
 _G.ExsutClubLoaded = true
@@ -103,7 +102,6 @@ local waitingForBagReset = false
 local timerLabel = nil
 local autoFarmToggleRef = nil
 local lastFarmMove = 0
-local farmRestartCount = 0
 local playTimeStart = tick()
 local deathsCount = 0
 local profileTimeLbl, profileCoinsLbl, profileDeathsLbl = nil, nil, nil
@@ -249,6 +247,7 @@ local function collectCoins()
     rt.waypoint = rt:Character():GetPivot()
     populateOctree()
     while rt.farmRunning do
+        lastFarmMove = tick()
         if rt.MainGUI and rt.MainGUI:FindFirstChild("Game") then
             local gameGui = rt.MainGUI.Game
             local coinBags = gameGui:FindFirstChild("CoinBags")
@@ -262,7 +261,10 @@ local function collectCoins()
         end
         local char = rt:Character()
         local hrp = char and char.PrimaryPart
-        if not hrp then task.wait(0.5) else
+        if not hrp then
+            task.wait(0.5)
+            lastFarmMove = tick()
+        else
             local nearestNode = rt.octree:GetNearest(hrp.Position, rt.radius, 1)[1]
             if nearestNode then
                 local closestCoin = nearestNode.Object
@@ -273,9 +275,11 @@ local function collectCoins()
                     moveToPositionSlowly(closestCoinPosition, duration)
                     markCoinAsTouched(closestCoin)
                     task.wait(0.2)
+                    lastFarmMove = tick()
                 end
             else
                 task.wait(1)
+                lastFarmMove = tick()
             end
         end
     end
@@ -333,13 +337,7 @@ task.spawn(function()
                 rt.farmRunning = false
                 rt.farmThread = nil
                 startZynicFarm()
-            elseif tick() - lastFarmMove > 4 then
-                stopZynicFarm()
-                task.wait(0.2)
-                startZynicFarm()
             end
-        else
-            farmRestartCount = 0
         end
     end
 end)
@@ -1647,4 +1645,4 @@ task.spawn(function()
     end
 end)
 
-print("✅ ExsutClub V100 FULL загружен! Фарм/Смерть/Профиль/Диаграмма — исправлены.")
+print("✅ ExsutClub V101 FULL загружен! Фарм/Смерть/Профиль/Диаграмма — исправлены.")
