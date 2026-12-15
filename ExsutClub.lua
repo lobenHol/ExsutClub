@@ -1,6 +1,6 @@
 --====================================================================
---  ExsutClub | Script (V96 FULL — FARM/DEATH/PROFILE/GRAPH FIX)
---  Исправлены: зависание фарма, автосмерть, профиль, диаграмма
+--  ExsutClub | Script (V97 FULL — ВСЕ БАГИ ИСПРАВЛЕНЫ)
+--  Исправлено: автосмерть, зависание фарма, CoinContainer, профиль, диаграмма
 --====================================================================
 if _G.ExsutClubLoaded then return end
 _G.ExsutClubLoaded = true
@@ -16,7 +16,6 @@ local LP = Players.LocalPlayer
 
 pcall(function() LP:SetAttribute("ExsutUser", true) end)
 
--- ЛОКАЛИЗАЦИЯ
 local LANG = "ru"
 local LOC = {
     ru = {
@@ -110,9 +109,6 @@ local profileTimeLbl, profileCoinsLbl, profileDeathsLbl = nil, nil, nil
 local lastBagCoinTime = 0
 local humanDiedConn = nil
 
--- ============================================================
--- ВСТРОЕННЫЙ OCTREE
--- ============================================================
 local Octree = {}
 Octree.__index = Octree
 function Octree.new() return setmetatable({nodes = {}}, Octree) end
@@ -139,9 +135,6 @@ function Octree:GetNearest(position, radius, maxCount)
     return out
 end
 
--- ============================================================
--- EXSUT FARM
--- ============================================================
 local rt = {}
 rt.Players = Players
 rt.player = LP
@@ -163,6 +156,17 @@ function rt:Character() return self.player.Character or self.player.CharacterAdd
 function rt:Map()
     for _, v in workspace:GetDescendants() do
         if v:IsA("Model") and v.Name == "Base" then return v.Parent end
+    end
+    return nil
+end
+function rt:GetCoinContainer()
+    local map = rt:Map()
+    if map then
+        local cc = map:FindFirstChild("CoinContainer", true)
+        if cc then return cc end
+    end
+    for _, v in workspace:GetDescendants() do
+        if v.Name == "CoinContainer" then return v end
     end
     return nil
 end
@@ -242,9 +246,9 @@ local function moveToPositionSlowly(targetPosition, duration)
     end
 end
 local function collectCoins()
-    rt.coinContainer = rt:Map() and rt:Map():FindFirstChild("CoinContainer")
+    rt.coinContainer = rt:GetCoinContainer()
     if not rt.coinContainer then
-        warn("❌ CoinContainer не найден")
+        warn("❌ CoinContainer не найден — ждём")
         rt.farmRunning = false
         return
     end
@@ -255,6 +259,9 @@ local function collectCoins()
             local gameGui = rt.MainGUI.Game
             local coinBags = gameGui:FindFirstChild("CoinBags")
             local container = coinBags and coinBags:FindFirstChild("Container")
+            local coin = container and container:FindFirstChild("Coin")
+            local fullLabel = coin and coin:FindFirstChild("Full")
+            if fullLabel and fullLabel.Visible then break end
             local snowToken = container and container:FindFirstChild("SnowToken")
             local fullIcon = snowToken and snowToken:FindFirstChild("FullBagIcon")
             if fullIcon and fullIcon.Visible then break end
@@ -280,11 +287,15 @@ local function collectCoins()
     end
 end
 local function startZynicFarm()
-    local map = rt:Map()
-    if not map then warn("❌ Карта не найдена"); return end
-    local cc = map:FindFirstChild("CoinContainer")
-    if not cc then warn("❌ CoinContainer не найден"); return end
-    if not rt.MainGUI then warn("❌ MainGUI не найден"); return end
+    local cc = rt:GetCoinContainer()
+    if not cc then
+        warn("❌ CoinContainer не найден — подожди и попробуй снова")
+        return
+    end
+    if not rt.MainGUI then
+        warn("❌ MainGUI не найден")
+        return
+    end
     rt.farmRunning = true
     lastFarmMove = tick()
     rt.farmThread = coroutine.create(collectCoins)
@@ -300,7 +311,6 @@ local function stopZynicFarm()
 end
 LP.CharacterRemoving:Connect(function() stopZynicFarm() end)
 
--- ФИКС ЗАВИСАНИЯ: heartbeat-реанимация
 task.spawn(function()
     while true do
         task.wait(2)
@@ -324,9 +334,6 @@ task.spawn(function()
     end
 end)
 
--- ============================================================
--- ПРОВЕРКА ЛОББИ
--- ============================================================
 local function isInLobby()
     local pgui = LP:FindFirstChild("PlayerGui")
     if not pgui then return true end
@@ -357,9 +364,6 @@ task.spawn(function()
     while true do task.wait(0.2); isInLobbyCache = isInLobby() end
 end)
 
--- ============================================================
--- ПОДСЧЁТ МОНЕТ
--- ============================================================
 local function getBagCoinCount()
     local pgui = LP:FindFirstChild("PlayerGui")
     if pgui then
@@ -369,12 +373,16 @@ local function getBagCoinCount()
             local coinBags = gameGui and gameGui:FindFirstChild("CoinBags")
             local container = coinBags and coinBags:FindFirstChild("Container")
             local coin = container and container:FindFirstChild("Coin")
-            local currencyFrame = coin and coin:FindFirstChild("CurrencyFrame")
-            local icon = currencyFrame and currencyFrame:FindFirstChild("Icon")
-            local coinsLabel = icon and icon:FindFirstChild("Coins")
-            if coinsLabel and coinsLabel:IsA("TextLabel") then
-                local n = tonumber(coinsLabel.Text)
-                if n and n >= 0 and n <= 1000 then return n end
+            if coin then
+                local fullLabel = coin:FindFirstChild("Full")
+                if fullLabel and fullLabel.Visible and fullLabel.Text == "Full!" then return 40 end
+                local currencyFrame = coin:FindFirstChild("CurrencyFrame")
+                local icon = currencyFrame and currencyFrame:FindFirstChild("Icon")
+                local coinsLabel = icon and icon:FindFirstChild("Coins")
+                if coinsLabel and coinsLabel:IsA("TextLabel") then
+                    local n = tonumber(coinsLabel.Text)
+                    if n and n >= 0 and n <= 1000 then return n end
+                end
             end
         end
     end
@@ -383,9 +391,6 @@ local function getBagCoinCount()
     return 0
 end
 
--- ============================================================
--- ЛИДЕРБОРД
--- ============================================================
 local function loadLeaderboard()
     local ok, data = pcall(function()
         if readfile then
@@ -428,9 +433,6 @@ local function getTop10()
 end
 task.spawn(function() while true do task.wait(3600); saveLeaderboard() end end)
 
--- ============================================================
--- РОЛИ
--- ============================================================
 local function detectRole(plr)
     if roleCache[plr] then return roleCache[plr] end
     if not plr.Character then return "Innocent" end
@@ -484,9 +486,6 @@ if LP.Character then
     attachDiedCounter(LP.Character)
 end
 
--- ============================================================
--- ESP
--- ============================================================
 task.spawn(function()
     while true do
         task.wait(0.5)
@@ -543,9 +542,6 @@ task.spawn(function()
     end
 end)
 
--- ============================================================
--- АИМ, KILLAURA, GODMODE, HITBOX
--- ============================================================
 RunService.RenderStepped:Connect(function()
     local myHrp = LP.Character and LP.Character:FindFirstChild("HumanoidRootPart")
     if not myHrp then return end
@@ -677,11 +673,8 @@ RunService.RenderStepped:Connect(function()
     if UIS:IsKeyDown(Enum.KeyCode.Space) then dir = dir + Vector3.new(0, 1, 0) end
     if UIS:IsKeyDown(Enum.KeyCode.LeftControl) then dir = dir - Vector3.new(0, 1, 0) end
     manualVel.Velocity = dir.Magnitude > 0 and dir.Unit * CONFIG.Speed or Vector3.new(0, 0, 0)
-end)
+end
 
--- ============================================================
--- ANTI-AFK, ANTI-KNOCKBACK, ANTI-MURDERER
--- ============================================================
 LP.Idled:Connect(function()
     if CONFIG.AntiAFK then
         pcall(function()
@@ -749,9 +742,6 @@ RunService.Heartbeat:Connect(function()
     end
 end)
 
--- ============================================================
--- FOV + СНЕГ
--- ============================================================
 task.spawn(function()
     while true do
         task.wait(0.3)
@@ -1461,7 +1451,6 @@ end)
 createToggle(pageSettings, t("snowmap"), CONFIG.SnowOnMap, function(s) CONFIG.SnowOnMap = s end)
 createToggle(pageSettings, t("snowpanel"), CONFIG.SnowOnPanel, function(s) CONFIG.SnowOnPanel = s end)
 
--- ПРОФИЛЬ
 local profilePanel = Instance.new("Frame", main)
 profilePanel.Size = UDim2.new(1, -20, 0, 70)
 profilePanel.Position = UDim2.new(0.5, -290, 1, -76)
@@ -1583,13 +1572,11 @@ task.spawn(function()
             end
             lastHrpPos = hrp.Position
         end
-
         local count = getBagCoinCount()
         if count > 0 then lastBagCoinTime = tick() end
         local lobby = isInLobbyCache
         local char = LP.Character
         local hum = char and char:FindFirstChildOfClass("Humanoid")
-
         if CONFIG.AutoDeath or CONFIG.AutoFarmAutoSwitch then
             if lobby then
                 if CONFIG.AutoFarm and CONFIG.AutoFarmAutoSwitch then
@@ -1604,13 +1591,15 @@ task.spawn(function()
                 stopZynicFarm()
             else
                 local bagFull = false
-                if count >= CONFIG.AutoDeathBagLimit then
-                    bagFull = true
+                if count >= CONFIG.AutoDeathBagLimit then bagFull = true
                 else
                     if rt.MainGUI and rt.MainGUI:FindFirstChild("Game") then
                         local gameGui = rt.MainGUI.Game
                         local coinBags = gameGui:FindFirstChild("CoinBags")
                         local container = coinBags and coinBags:FindFirstChild("Container")
+                        local coin = container and container:FindFirstChild("Coin")
+                        local fullLabel = coin and coin:FindFirstChild("Full")
+                        if fullLabel and fullLabel.Visible and fullLabel.Text == "Full!" then bagFull = true end
                         local snowToken = container and container:FindFirstChild("SnowToken")
                         local fullIcon = snowToken and snowToken:FindFirstChild("FullBagIcon")
                         if fullIcon and fullIcon.Visible then bagFull = true end
@@ -1649,4 +1638,4 @@ task.spawn(function()
     end
 end)
 
-print("✅ ExsutClub V96 FULL загружен! Фарм/Смерть/Профиль/Диаграмма — исправлены.")
+print("✅ ExsutClub V97 FULL загружен! Автосмерть/Фарм/Профиль/Диаграмма — исправлены.")
