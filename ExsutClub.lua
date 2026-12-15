@@ -1,6 +1,7 @@
 --====================================================================
---  ExsutClub | Script (V99 FULL — FARM FIX + DEATH + PROFILE + GRAPH)
---  Исправлено: зависание фарма (heartbeat), автосмерть, профиль, диаграмма
+--  ExsutClub | Script (V100 FULL — ФИНАЛЬНЫЙ ФИКС ЗАВИСАНИЯ ФАРМА)
+--  Исправлено: зависание фарма (heartbeat + coroutine.status),
+--  автосмерть, профиль, диаграмма
 --====================================================================
 if _G.ExsutClubLoaded then return end
 _G.ExsutClubLoaded = true
@@ -235,10 +236,14 @@ local function moveToPositionSlowly(targetPosition, duration)
     end
 end
 local function collectCoins()
+    local function cleanup()
+        rt.farmRunning = false
+        rt.farmThread = nil
+    end
     rt.coinContainer = rt:GetCoinContainer()
     if not rt.coinContainer then
         warn("❌ CoinContainer не найден — ждём")
-        rt.farmRunning = false
+        cleanup()
         return
     end
     rt.waypoint = rt:Character():GetPivot()
@@ -257,23 +262,24 @@ local function collectCoins()
         end
         local char = rt:Character()
         local hrp = char and char.PrimaryPart
-        if not hrp then task.wait(0.5); continue end
-        local nearestNode = rt.octree:GetNearest(hrp.Position, rt.radius, 1)[1]
-        if nearestNode then
-            local closestCoin = nearestNode.Object
-            if closestCoin and closestCoin.Parent and not isCoinTouched(closestCoin) then
-                local closestCoinPosition = closestCoin.Position
-                local distance = (hrp.Position - closestCoinPosition).Magnitude
-                local duration = distance / rt.walkspeed
-                moveToPositionSlowly(closestCoinPosition, duration)
-                markCoinAsTouched(closestCoin)
-                task.wait(0.2)
+        if not hrp then task.wait(0.5) else
+            local nearestNode = rt.octree:GetNearest(hrp.Position, rt.radius, 1)[1]
+            if nearestNode then
+                local closestCoin = nearestNode.Object
+                if closestCoin and closestCoin.Parent and not isCoinTouched(closestCoin) then
+                    local closestCoinPosition = closestCoin.Position
+                    local distance = (hrp.Position - closestCoinPosition).Magnitude
+                    local duration = distance / rt.walkspeed
+                    moveToPositionSlowly(closestCoinPosition, duration)
+                    markCoinAsTouched(closestCoin)
+                    task.wait(0.2)
+                end
+            else
+                task.wait(1)
             end
-        else
-            task.wait(1)
         end
     end
-    rt.farmRunning = false
+    cleanup()
     if rt.TpBackToStart and rt:Character() then
         rt:Character():PivotTo(rt.waypoint)
     end
@@ -314,27 +320,22 @@ LP.CharacterRemoving:Connect(function() stopZynicFarm() end)
 
 task.spawn(function()
     while true do
-        task.wait(2)
+        task.wait(1)
         if CONFIG.AutoFarm and not isInLobbyCache then
-            local threadDead = false
-            if rt.farmThread == nil then
-                threadDead = true
-            else
+            local threadDead = true
+            if rt.farmThread then
                 local ok, status = pcall(function() return coroutine.status(rt.farmThread) end)
-                if not ok or status == "dead" then
-                    threadDead = true
+                if ok and status ~= "dead" then
+                    threadDead = false
                 end
             end
-            if threadDead or not rt.farmRunning then
-                if farmRestartCount < 30 then
-                    farmRestartCount = farmRestartCount + 1
-                    rt.farmRunning = false
-                    startZynicFarm()
-                end
+            if threadDead then
+                rt.farmRunning = false
+                rt.farmThread = nil
+                startZynicFarm()
             elseif tick() - lastFarmMove > 4 then
-                farmRestartCount = farmRestartCount + 1
                 stopZynicFarm()
-                task.wait(0.3)
+                task.wait(0.2)
                 startZynicFarm()
             end
         else
@@ -1646,4 +1647,4 @@ task.spawn(function()
     end
 end)
 
-print("✅ ExsutClub V99 FULL загружен! Фарм/Смерть/Профиль/Диаграмма — исправлены.")
+print("✅ ExsutClub V100 FULL загружен! Фарм/Смерть/Профиль/Диаграмма — исправлены.")
