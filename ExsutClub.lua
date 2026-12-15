@@ -1,6 +1,6 @@
 --====================================================================
---  ExsutClub | Script (V95 FULL — FARM FIX + SPEED + PROFIT + PROFILE)
---  Полный код (Часть 1 + Часть 2)
+--  ExsutClub | Script (V96 FULL — FARM/DEATH/PROFILE/GRAPH FIX)
+--  Исправлены: зависание фарма, автосмерть, профиль, диаграмма
 --====================================================================
 if _G.ExsutClubLoaded then return end
 _G.ExsutClubLoaded = true
@@ -107,7 +107,12 @@ local farmRestartCount = 0
 local playTimeStart = tick()
 local deathsCount = 0
 local profileTimeLbl, profileCoinsLbl, profileDeathsLbl = nil, nil, nil
+local lastBagCoinTime = 0
+local humanDiedConn = nil
 
+-- ============================================================
+-- ВСТРОЕННЫЙ OCTREE
+-- ============================================================
 local Octree = {}
 Octree.__index = Octree
 function Octree.new() return setmetatable({nodes = {}}, Octree) end
@@ -134,6 +139,9 @@ function Octree:GetNearest(position, radius, maxCount)
     return out
 end
 
+-- ============================================================
+-- EXSUT FARM
+-- ============================================================
 local rt = {}
 rt.Players = Players
 rt.player = LP
@@ -266,12 +274,12 @@ local function collectCoins()
             task.wait(1)
         end
     end
+    rt.farmRunning = false
     if rt.TpBackToStart and rt:Character() then
         rt:Character():PivotTo(rt.waypoint)
     end
 end
 local function startZynicFarm()
-    if rt.farmRunning then return end
     local map = rt:Map()
     if not map then warn("❌ Карта не найдена"); return end
     local cc = map:FindFirstChild("CoinContainer")
@@ -292,19 +300,20 @@ local function stopZynicFarm()
 end
 LP.CharacterRemoving:Connect(function() stopZynicFarm() end)
 
+-- ФИКС ЗАВИСАНИЯ: heartbeat-реанимация
 task.spawn(function()
     while true do
-        task.wait(3)
+        task.wait(2)
         if CONFIG.AutoFarm and not isInLobbyCache then
             if rt.farmRunning then
-                if tick() - lastFarmMove > 6 then
+                if tick() - lastFarmMove > 5 then
                     farmRestartCount = farmRestartCount + 1
                     stopZynicFarm()
                     task.wait(0.3)
                     startZynicFarm()
                 end
             else
-                if tick() - lastFarmMove > 3 and farmRestartCount < 20 then
+                if tick() - lastFarmMove > 2 and farmRestartCount < 30 then
                     farmRestartCount = farmRestartCount + 1
                     startZynicFarm()
                 end
@@ -315,6 +324,9 @@ task.spawn(function()
     end
 end)
 
+-- ============================================================
+-- ПРОВЕРКА ЛОББИ
+-- ============================================================
 local function isInLobby()
     local pgui = LP:FindFirstChild("PlayerGui")
     if not pgui then return true end
@@ -345,6 +357,9 @@ task.spawn(function()
     while true do task.wait(0.2); isInLobbyCache = isInLobby() end
 end)
 
+-- ============================================================
+-- ПОДСЧЁТ МОНЕТ
+-- ============================================================
 local function getBagCoinCount()
     local pgui = LP:FindFirstChild("PlayerGui")
     if pgui then
@@ -367,10 +382,10 @@ local function getBagCoinCount()
     if type(attr) == "number" and attr >= 0 and attr <= 1000 then return attr end
     return 0
 end
---============================================================
--- ЧАСТЬ 2 (продолжение V95)
---============================================================
 
+-- ============================================================
+-- ЛИДЕРБОРД
+-- ============================================================
 local function loadLeaderboard()
     local ok, data = pcall(function()
         if readfile then
@@ -413,6 +428,9 @@ local function getTop10()
 end
 task.spawn(function() while true do task.wait(3600); saveLeaderboard() end end)
 
+-- ============================================================
+-- РОЛИ
+-- ============================================================
 local function detectRole(plr)
     if roleCache[plr] then return roleCache[plr] end
     if not plr.Character then return "Innocent" end
@@ -444,12 +462,31 @@ local function cleanHighlights(tbl)
         end
     end
 end
+
+local function attachDiedCounter(char)
+    if humanDiedConn then pcall(function() humanDiedConn:Disconnect() end); humanDiedConn = nil end
+    local hum = char and char:FindFirstChildOfClass("Humanoid")
+    if hum then
+        humanDiedConn = hum.Died:Connect(function()
+            deathsCount = deathsCount + 1
+        end)
+    end
+end
+
 LP.CharacterAdded:Connect(function(char)
     roleCache = {}; collected = {}; antiMurdererCooldown = 0; lastHrpPos = Vector3.new(0, 0, 0)
-    deathsCount = deathsCount + 1
     char:WaitForChild("HumanoidRootPart", 5)
+    char:WaitForChild("Humanoid", 5)
+    attachDiedCounter(char)
 end)
 
+if LP.Character then
+    attachDiedCounter(LP.Character)
+end
+
+-- ============================================================
+-- ESP
+-- ============================================================
 task.spawn(function()
     while true do
         task.wait(0.5)
@@ -506,6 +543,9 @@ task.spawn(function()
     end
 end)
 
+-- ============================================================
+-- АИМ, KILLAURA, GODMODE, HITBOX
+-- ============================================================
 RunService.RenderStepped:Connect(function()
     local myHrp = LP.Character and LP.Character:FindFirstChild("HumanoidRootPart")
     if not myHrp then return end
@@ -639,6 +679,9 @@ RunService.RenderStepped:Connect(function()
     manualVel.Velocity = dir.Magnitude > 0 and dir.Unit * CONFIG.Speed or Vector3.new(0, 0, 0)
 end)
 
+-- ============================================================
+-- ANTI-AFK, ANTI-KNOCKBACK, ANTI-MURDERER
+-- ============================================================
 LP.Idled:Connect(function()
     if CONFIG.AntiAFK then
         pcall(function()
@@ -706,6 +749,9 @@ RunService.Heartbeat:Connect(function()
     end
 end)
 
+-- ============================================================
+-- FOV + СНЕГ
+-- ============================================================
 task.spawn(function()
     while true do
         task.wait(0.3)
@@ -799,6 +845,9 @@ if CONFIG.AutoSave then
     end)
 end
 
+-- ============================================================
+-- UI
+-- ============================================================
 local gui = Instance.new("ScreenGui")
 gui.Name = "ExsutClubUI"
 gui.ResetOnSpawn = false
@@ -1347,6 +1396,7 @@ roundsDayLbl.TextXAlignment = Enum.TextXAlignment.Left
 roundsDayLbl.ZIndex = 9
 roundsDayLbl.Parent = rightStats
 
+local graphBars = {}
 local function updateProfitPanel()
     local perRound = CONFIG.CoinsPerRound
     local roundsPerHour = 3600 / CONFIG.RoundDuration
@@ -1363,9 +1413,11 @@ local function updateProfitPanel()
     table.sort(days, function(a, b) return a.day < b.day end)
     local maxCoins = 1
     for _, d in ipairs(days) do if d.coins > maxCoins then maxCoins = d.coins end end
+    local graphH = graphFrame.AbsoluteSize.Y
+    if graphH <= 0 then return end
     for i, d in ipairs(days) do
         if i > 10 then break end
-        local h = (d.coins / maxCoins) * (graphFrame.AbsoluteSize.Y - 10)
+        local h = math.max(5, (d.coins / maxCoins) * (graphH - 10))
         local bar = Instance.new("Frame", graphFrame)
         bar.Size = UDim2.new(0, 14, 0, h)
         bar.Position = UDim2.new(0, (i - 1) * 18 + 4, 1, -h - 2)
@@ -1377,6 +1429,7 @@ local function updateProfitPanel()
 end
 
 task.spawn(function()
+    task.wait(1.5)
     while true do
         task.wait(5)
         updateProfitPanel()
@@ -1408,6 +1461,7 @@ end)
 createToggle(pageSettings, t("snowmap"), CONFIG.SnowOnMap, function(s) CONFIG.SnowOnMap = s end)
 createToggle(pageSettings, t("snowpanel"), CONFIG.SnowOnPanel, function(s) CONFIG.SnowOnPanel = s end)
 
+-- ПРОФИЛЬ
 local profilePanel = Instance.new("Frame", main)
 profilePanel.Size = UDim2.new(1, -20, 0, 70)
 profilePanel.Position = UDim2.new(0.5, -290, 1, -76)
@@ -1448,7 +1502,7 @@ profileTimeLbl = Instance.new("TextLabel", profilePanel)
 profileTimeLbl.Size = UDim2.new(0, 200, 0, 14)
 profileTimeLbl.Position = UDim2.new(0, 70, 0, 24)
 profileTimeLbl.BackgroundTransparency = 1
-profileTimeLbl.Text = t("gametime") .. ": 00:00"
+profileTimeLbl.Text = t("gametime") .. ": 00:00:00"
 profileTimeLbl.TextColor3 = Color3.fromRGB(200, 200, 200)
 profileTimeLbl.Font = Enum.Font.GothamBold
 profileTimeLbl.TextSize = 10
@@ -1497,7 +1551,7 @@ end)
 
 task.spawn(function()
     while true do
-        task.wait(1)
+        task.wait(0.5)
         if profileTimeLbl then
             local elapsed = tick() - playTimeStart
             local h = math.floor(elapsed / 3600)
@@ -1514,6 +1568,7 @@ task.spawn(function()
     end
 end)
 
+-- АВТОСМЕРТЬ + СТРАЖ + АВТОПЕРЕКЛЮЧЕНИЕ
 task.spawn(function()
     while true do
         task.wait(0.5)
@@ -1528,11 +1583,14 @@ task.spawn(function()
             end
             lastHrpPos = hrp.Position
         end
+
+        local count = getBagCoinCount()
+        if count > 0 then lastBagCoinTime = tick() end
+        local lobby = isInLobbyCache
+        local char = LP.Character
+        local hum = char and char:FindFirstChildOfClass("Humanoid")
+
         if CONFIG.AutoDeath or CONFIG.AutoFarmAutoSwitch then
-            local count = getBagCoinCount()
-            local lobby = isInLobbyCache
-            local char = LP.Character
-            local hum = char and char:FindFirstChildOfClass("Humanoid")
             if lobby then
                 if CONFIG.AutoFarm and CONFIG.AutoFarmAutoSwitch then
                     CONFIG.AutoFarm = false
@@ -1545,7 +1603,21 @@ task.spawn(function()
                 end
                 stopZynicFarm()
             else
-                if count >= CONFIG.AutoDeathBagLimit and not waitingForBagReset then
+                local bagFull = false
+                if count >= CONFIG.AutoDeathBagLimit then
+                    bagFull = true
+                else
+                    if rt.MainGUI and rt.MainGUI:FindFirstChild("Game") then
+                        local gameGui = rt.MainGUI.Game
+                        local coinBags = gameGui:FindFirstChild("CoinBags")
+                        local container = coinBags and coinBags:FindFirstChild("Container")
+                        local snowToken = container and container:FindFirstChild("SnowToken")
+                        local fullIcon = snowToken and snowToken:FindFirstChild("FullBagIcon")
+                        if fullIcon and fullIcon.Visible then bagFull = true end
+                    end
+                    if count >= 35 and tick() - lastBagCoinTime > 45 then bagFull = true end
+                end
+                if bagFull and not waitingForBagReset then
                     if CONFIG.AutoDeath then
                         waitingForBagReset = true
                         if CONFIG.AutoFarmAutoSwitch then
@@ -1561,7 +1633,7 @@ task.spawn(function()
                         task.wait(3)
                         collected = {}
                     end
-                elseif count == 0 and CONFIG.AutoFarmAutoSwitch then
+                elseif count == 0 and CONFIG.AutoFarmAutoSwitch and waitingForBagReset then
                     if not CONFIG.AutoFarm and not farmDisabledByLobby then
                         CONFIG.AutoFarm = true
                         if autoFarmToggleRef then
@@ -1577,4 +1649,4 @@ task.spawn(function()
     end
 end)
 
-print("✅ ExsutClub V95 FULL загружен! Фикс фарма + скорость + профит + профиль.")
+print("✅ ExsutClub V96 FULL загружен! Фарм/Смерть/Профиль/Диаграмма — исправлены.")
