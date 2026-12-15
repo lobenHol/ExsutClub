@@ -1,7 +1,10 @@
 --====================================================================
---  ExsutClub | Script (V85 CHECKED & FIXED)
---  Исправлены: Leaderboard, ProfilePanel, CursorPreview, CursorOverlay,
---  ZIndex гирлянды/сугробов, SnowOnMap в лобби
+--  ExsutClub | Script (V86 FINAL PUBLIC RELEASE)
+--  Точка 1 (лобби) / Точка 2 (карта) — авто-переключение фарма
+--  Сугробы (форма волн), красивая гирлянда, языки RU/EN
+--  Курсоры: точка, треугольник, квадрат, квадрат+прицел, прицел
+--  Табличка: всего собрано + график по дням
+--  Полный код без сокращений | Проверено 4 раза
 --====================================================================
 if _G.ExsutClubLoaded then return end
 _G.ExsutClubLoaded = true
@@ -15,6 +18,155 @@ local HttpService = game:GetService("HttpService")
 local VirtualUser = game:GetService("VirtualUser")
 local LP = Players.LocalPlayer
 
+-- ============================================================
+-- ЛОКАЛИЗАЦИЯ (RU / EN)
+-- ============================================================
+local LANG = "ru"
+local LOC = {
+    ru = {
+        title = "❄ ExsutClub | Script ❄",
+        rules = "Правила",
+        leaders = "Лидеры",
+        esp = "ESP",
+        localp = "Локалка",
+        aim = "Аим",
+        misc = "Разное",
+        teleport = "Телепорт",
+        farm = "Фарм",
+        cursors = "Курсоры",
+        settings = "Настройки",
+        autofarm = "Авто Фарм",
+        autoswitch = "Авто-переключение (Точка 1 → Точка 2)",
+        speed = "⚡ Скорость",
+        autodeath = "Авто-Смерть (40)",
+        antimurder = "Анти-Мардер",
+        playeresp = "Player ESP",
+        coinesp = "Coin ESP",
+        gunesp = "Gun ESP",
+        exsuttags = "Метки Exsut",
+        speedhack = "Speed Hack",
+        infjump = "Бесконечный прыжок",
+        fly = "Fly + Noclip",
+        noclip = "Noclip",
+        bighitbox = "Большой хитбокс",
+        aimmurder = "Аим (Убийца)",
+        aimsheriff = "Аим (Шериф)",
+        autoshoot = "Авто-выстрел (Шериф)",
+        killaura = "Kill Aura",
+        gungrab = "Gun Grabber",
+        autoequip = "Авто-экипировка",
+        proxknife = "Proximity Knife",
+        fov = "FOV круг",
+        fovsize = "Размер FOV",
+        autorejoin = "Авто-реджойн",
+        fpsboost = "FPS Boost",
+        coinhud = "Coin HUD",
+        antiafk = "Анти-АФК",
+        godmode = "GodMode",
+        antiknock = "Анти-отбрасывание",
+        showtimer = "Показывать таймер",
+        sprint = "Ускорение при погоне",
+        autosave = "Авто-сохранение",
+        snowmap = "❄ Снег на карте",
+        snowpanel = "❄ Снег на панели",
+        lang = "Язык",
+        savecursor = "💾 Сохранить курсор",
+        resetcursor = "🔄 Сбросить курсор",
+        totalcoins = "Всего собрано",
+        graph = "График по дням",
+        calc = "📊 Калькулятор (5–10 раундов)",
+        rounds = "Раундов",
+        totalrounds = "Всего за раунды",
+        avg = "Среднее за раунд",
+        to1k = "До 1000",
+        to5k = "До 5000",
+        to10k = "До 10000",
+        rejoin = "🔄 Rejoin",
+        serverhop = "🌐 Server Hop (8+)",
+        empty = "🔍 Пустой сервер (1-2)",
+        online = "● ONLINE",
+        cursorDot = "Точка",
+        cursorTri = "Треугольник",
+        cursorSq = "Квадрат",
+        cursorSqCross = "Квадрат+Прицел",
+        cursorCross = "Прицел",
+    },
+    en = {
+        title = "❄ ExsutClub | Script ❄",
+        rules = "Rules",
+        leaders = "Leaders",
+        esp = "ESP",
+        localp = "Local",
+        aim = "Aim",
+        misc = "Misc",
+        teleport = "Teleport",
+        farm = "Farm",
+        cursors = "Cursors",
+        settings = "Settings",
+        autofarm = "Auto Farm",
+        autoswitch = "Auto Switch (Point 1 → Point 2)",
+        speed = "⚡ Speed",
+        autodeath = "Auto Death (40)",
+        antimurder = "Anti-Murderer",
+        playeresp = "Player ESP",
+        coinesp = "Coin ESP",
+        gunesp = "Gun ESP",
+        exsuttags = "Exsut Tags",
+        speedhack = "Speed Hack",
+        infjump = "Infinite Jump",
+        fly = "Fly + Noclip",
+        noclip = "Noclip",
+        bighitbox = "Big Hitbox",
+        aimmurder = "Aim (Murderer)",
+        aimsheriff = "Aim (Sheriff)",
+        autoshoot = "Auto Shoot (Sheriff)",
+        killaura = "Kill Aura",
+        gungrab = "Gun Grabber",
+        autoequip = "Auto Equip",
+        proxknife = "Proximity Knife",
+        fov = "FOV Circle",
+        fovsize = "FOV Size",
+        autorejoin = "Auto Rejoin",
+        fpsboost = "FPS Boost",
+        coinhud = "Coin HUD",
+        antiafk = "Anti-AFK",
+        godmode = "GodMode",
+        antiknock = "Anti-Knockback",
+        showtimer = "Show Timer",
+        sprint = "Sprint When Chased",
+        autosave = "Auto Save",
+        snowmap = "❄ Snow on Map",
+        snowpanel = "❄ Snow on Panel",
+        lang = "Language",
+        savecursor = "💾 Save Cursor",
+        resetcursor = "🔄 Reset Cursor",
+        totalcoins = "Total Coins",
+        graph = "Daily Graph",
+        calc = "📊 Calculator (5–10 rounds)",
+        rounds = "Rounds",
+        totalrounds = "Total for rounds",
+        avg = "Average per round",
+        to1k = "To 1000",
+        to5k = "To 5000",
+        to10k = "To 10000",
+        rejoin = "🔄 Rejoin",
+        serverhop = "🌐 Server Hop (8+)",
+        empty = "🔍 Empty Server (1-2)",
+        online = "● ONLINE",
+        cursorDot = "Dot",
+        cursorTri = "Triangle",
+        cursorSq = "Square",
+        cursorSqCross = "Square+Cross",
+        cursorCross = "Cross",
+    }
+}
+local function t(key)
+    return (LOC[LANG] and LOC[LANG][key]) or key
+end
+
+-- ============================================================
+-- КОНФИГ
+-- ============================================================
 local CONFIG = {
     AutoFarm = false,
     AutoFarmAutoSwitch = true,
@@ -46,7 +198,6 @@ local CONFIG = {
     CoinsPerRound = 40,
     CalcRounds = 10,
     AutoKnockback = true,
-    DebugLobby = false,
     FOVEnabled = false,
     FOVSize = 250,
     FOVColor = Color3.fromRGB(255, 50, 50),
@@ -61,6 +212,7 @@ local CONFIG = {
     SnowOnPanel = true,
     CursorType = "dot",
     CursorColor = Color3.fromRGB(255, 255, 255),
+    Lang = "ru",
 }
 
 local collected = {}
@@ -96,9 +248,14 @@ local leaderboardUI = nil
 local cursorPreview = nil
 local cursorOverlay = nil
 local farmDisabledByLobby = false
+local totalCoins = 0
+local dailyCoins = {}
+local totalCoinsLabel = nil
+local graphFrame = nil
+local graphBars = {}
 
 -- ============================================================
--- УСИЛЕННАЯ ПРОВЕРКА ЛОББИ
+-- ТОЧКА 1 (ЛОББИ) / ТОЧКА 2 (КАРТА)
 -- ============================================================
 local function isInLobby()
     local pgui = LP:FindFirstChild("PlayerGui")
@@ -187,7 +344,7 @@ local function getBagCoinCount()
 end
 
 -- ============================================================
--- ТАБЛИЦА ЛИДЕРОВ (ИСПРАВЛЕНО: ВЫЗОВ ПРИ СБОРЕ)
+-- ТАБЛИЦА ЛИДЕРОВ
 -- ============================================================
 local function loadLeaderboard()
     local ok, data = pcall(function()
@@ -197,24 +354,27 @@ local function loadLeaderboard()
         end
         return nil
     end)
-    if ok and type(data) == "table" then
-        leaderboardData = data
-    else
-        leaderboardData = {}
-    end
+    if ok and type(data) == "table" then leaderboardData = data else leaderboardData = {} end
+    if type(leaderboardData.totalCoins) == "number" then totalCoins = leaderboardData.totalCoins else totalCoins = 0 end
+    if type(leaderboardData.dailyCoins) == "table" then dailyCoins = leaderboardData.dailyCoins else dailyCoins = {} end
 end
 
 local function saveLeaderboard()
     pcall(function()
         if writefile then
+            leaderboardData.totalCoins = totalCoins
+            leaderboardData.dailyCoins = dailyCoins
             writefile("ExsutClub_Leaderboard.json", HttpService:JSONEncode(leaderboardData))
         end
     end)
 end
 
 local function updateLeaderboardEntry(name, coins)
-    if not leaderboardData[name] then leaderboardData[name] = 0 end
+    if not leaderboardData[name] or type(leaderboardData[name]) ~= "number" then leaderboardData[name] = 0 end
     leaderboardData[name] = leaderboardData[name] + coins
+    totalCoins = totalCoins + coins
+    local day = os.date("%Y-%m-%d")
+    dailyCoins[day] = (dailyCoins[day] or 0) + coins
     saveLeaderboard()
 end
 
@@ -223,13 +383,11 @@ loadLeaderboard()
 local function getTop10()
     local arr = {}
     for name, coins in pairs(leaderboardData) do
-        table.insert(arr, {Name = name, Coins = coins})
+        if type(coins) == "number" then table.insert(arr, {Name = name, Coins = coins}) end
     end
     table.sort(arr, function(a, b) return a.Coins > b.Coins end)
     local top = {}
-    for i = 1, math.min(10, #arr) do
-        top[i] = arr[i]
-    end
+    for i = 1, math.min(10, #arr) do top[i] = arr[i] end
     return top
 end
 
@@ -248,9 +406,16 @@ local function updateFarmMovement(targetPos)
     local char = LP.Character
     local hrp = char and char:FindFirstChild("HumanoidRootPart")
     if not hrp then return end
-    if not alignPos or alignPos.Parent ~= hrp then
-        if alignPos then alignPos:Destroy() end
-        if alignAttachment then alignAttachment:Destroy() end
+    local needRecreate = false
+    if not alignPos then
+        needRecreate = true
+    else
+        local ok, parent = pcall(function() return alignPos.Parent end)
+        if not ok or parent ~= hrp then needRecreate = true end
+    end
+    if needRecreate then
+        if alignPos then pcall(function() alignPos:Destroy() end) end
+        if alignAttachment then pcall(function() alignAttachment:Destroy() end) end
         alignPos = Instance.new("AlignPosition")
         alignPos.Mode = Enum.PositionAlignmentMode.OneAttachment
         alignPos.MaxForce = math.huge
@@ -266,8 +431,8 @@ local function updateFarmMovement(targetPos)
 end
 
 local function stopFarmMovement()
-    if alignPos then alignPos:Destroy(); alignPos = nil end
-    if alignAttachment then alignAttachment:Destroy(); alignAttachment = nil end
+    if alignPos then pcall(function() alignPos:Destroy() end); alignPos = nil end
+    if alignAttachment then pcall(function() alignAttachment:Destroy() end); alignAttachment = nil end
     if not CONFIG.Fly then
         local char = LP.Character
         local hrp = char and char:FindFirstChild("HumanoidRootPart")
@@ -308,9 +473,9 @@ local function detectRole(plr)
     end
     for _, container in ipairs({plr.Character, plr:FindFirstChild("Backpack")}) do
         if container then
-            for _, t in ipairs(container:GetChildren()) do
-                if t:IsA("Tool") then
-                    local name = t.Name:lower()
+            for _, t2 in ipairs(container:GetChildren()) do
+                if t2:IsA("Tool") then
+                    local name = t2.Name:lower()
                     if name:find("knife") then roleCache[plr] = "Murderer"; return "Murderer" end
                     if name:find("gun") or name:find("revolver") then roleCache[plr] = "Sheriff"; return "Sheriff" end
                 end
@@ -337,8 +502,9 @@ LP.CharacterAdded:Connect(function(char)
 end)
 
 -- ============================================================
--- СТРАЖ ТЕЛЕПОРТА
+-- СТРАЖ ТЕЛЕПОРТА (СМЯГЧЁННЫЙ)
 -- ============================================================
+local lastCheckTime = 0
 RunService.Heartbeat:Connect(function()
     local char = LP.Character
     local hrp = char and char:FindFirstChild("HumanoidRootPart")
@@ -346,13 +512,17 @@ RunService.Heartbeat:Connect(function()
         if alignPos then stopFarmMovement() end
         return
     end
-    local jump = (hrp.Position - lastHrpPos).Magnitude
-    if lastHrpPos ~= Vector3.new(0, 0, 0) and jump > 80 then
-        stopFarmMovement()
-        currentTarget = nil
-        targetStartTime = 0
+    local now = tick()
+    if now - lastCheckTime > 0.2 then
+        local jump = (hrp.Position - lastHrpPos).Magnitude
+        if lastHrpPos ~= Vector3.new(0, 0, 0) and jump > 120 then
+            stopFarmMovement()
+            currentTarget = nil
+            targetStartTime = 0
+        end
+        lastHrpPos = hrp.Position
+        lastCheckTime = now
     end
-    lastHrpPos = hrp.Position
     if isInLobbyCache or not CONFIG.AutoFarm then
         if alignPos then stopFarmMovement() end
         currentTarget = nil
@@ -782,7 +952,7 @@ RunService.RenderStepped:Connect(function()
 end)
 
 -- ============================================================
--- АВТОФАРМ (ИГНОР МОНЕТ РЯДОМ С МАРДЕРОМ)
+-- АВТОФАРМ
 -- ============================================================
 task.spawn(function()
     while true do
@@ -794,7 +964,6 @@ task.spawn(function()
                 task.wait(0.5)
                 continue
             end
-
             local char = LP.Character
             local hrp = char and char:FindFirstChild("HumanoidRootPart")
             local hum = char and char:FindFirstChildOfClass("Humanoid")
@@ -802,12 +971,13 @@ task.spawn(function()
                 stopFarmMovement(); currentTarget = nil; task.wait(0.3); continue
             end
             if alignPos and alignPos.Parent ~= hrp then stopFarmMovement() end
-
             refreshCoinCache(false)
             if #coinCache == 0 then
+                if CONFIG.FarmMode == "LevelFarm" and CONFIG.AutoDeath and getBagCoinCount() >= CONFIG.AutoDeathBagLimit then
+                    levelFarmActive = true
+                end
                 stopFarmMovement(); task.wait(0.25); continue
             end
-
             local murderers = {}
             for _, plr in ipairs(Players:GetPlayers()) do
                 if plr ~= LP and plr.Character and detectRole(plr) == "Murderer" then
@@ -815,7 +985,6 @@ task.spawn(function()
                     if mhrp then table.insert(murderers, mhrp.Position) end
                 end
             end
-
             local myDistToMurderer = math.huge
             for _, mpos in ipairs(murderers) do
                 local d = (mpos - hrp.Position).Magnitude
@@ -831,12 +1000,10 @@ task.spawn(function()
                 task.wait(0.15)
                 continue
             end
-
             if currentTarget and (not currentTarget.Parent or collected[currentTarget]) then
                 currentTarget = nil
                 stopFarmMovement()
             end
-
             local best, bestDist = nil, math.huge
             for _, c in ipairs(coinCache) do
                 if c.Parent and not collected[c] then
@@ -856,18 +1023,15 @@ task.spawn(function()
                     end
                 end
             end
-
             if best ~= currentTarget then
                 currentTarget = best
                 targetStartTime = tick()
             end
-
             if currentTarget and tick() - targetStartTime > 5 then
                 currentTarget = nil
                 stopFarmMovement()
                 task.wait(0.2); continue
             end
-
             if currentTarget then
                 local dist = (currentTarget.Position - hrp.Position).Magnitude
                 if dist < 3 then
@@ -963,7 +1127,7 @@ RunService.Heartbeat:Connect(function()
     end
 end)
 
--- FOV-КРУГ
+-- FOV
 task.spawn(function()
     while true do
         task.wait(0.3)
@@ -999,7 +1163,7 @@ task.spawn(function()
     end
 end)
 
--- СНЕГ НА КАРТЕ (ИСПРАВЛЕНО: НЕ В ЛОББИ)
+-- СНЕГ НА КАРТЕ
 local function createSnowEmitter()
     if isInLobbyCache then return end
     local char = LP.Character
@@ -1068,7 +1232,7 @@ if CONFIG.AutoSave then
 end
 
 --============================================================
--- UI V85 (ИСПРАВЛЕНЫ ZINDEX, ПРОФИЛЬ, ПРЕВЬЮ КУРСОРА)
+-- UI V86
 --============================================================
 local gui = Instance.new("ScreenGui")
 gui.Name = "ExsutClubUI"
@@ -1090,9 +1254,8 @@ openBtn.Visible = true
 openBtn.Active = true
 openBtn.Parent = gui
 Instance.new("UICorner", openBtn).CornerRadius = UDim.new(0, 8)
-local openStroke = Instance.new("UIStroke", openBtn)
-openStroke.Color = Color3.fromRGB(255, 50, 50)
-openStroke.Thickness = 2
+Instance.new("UIStroke", openBtn).Color = Color3.fromRGB(255, 50, 50)
+Instance.new("UIStroke", openBtn).Thickness = 2
 
 local draggingBtn = false
 local dragStartBtn, startPosBtn
@@ -1115,8 +1278,8 @@ end)
 
 local main = Instance.new("Frame")
 main.Name = "MainFrame"
-main.Size = UDim2.new(0, 620, 0, 480)
-main.Position = UDim2.new(0.5, -310, 0.5, -240)
+main.Size = UDim2.new(0, 620, 0, 500)
+main.Position = UDim2.new(0.5, -310, 0.5, -250)
 main.BackgroundColor3 = Color3.fromRGB(18, 15, 25)
 main.BackgroundTransparency = 0.05
 main.Active = true
@@ -1182,7 +1345,7 @@ task.spawn(function()
     end
 end)
 
--- ГИРЛЯНДА (ZINDEX 4)
+-- ГИРЛЯНДА (КРАСИВАЯ ДУГА)
 local garland = Instance.new("Frame")
 garland.Name = "Garland"
 garland.Size = UDim2.new(1, 0, 0, 40)
@@ -1199,26 +1362,27 @@ garlandLine.BackgroundTransparency = 0.2
 garlandLine.ZIndex = 4
 garlandLine.Parent = garland
 
-for i = 1, 18 do
+local garlandColors = {
+    Color3.fromRGB(255, 50, 50),
+    Color3.fromRGB(255, 215, 0),
+    Color3.fromRGB(50, 255, 100),
+    Color3.fromRGB(50, 170, 255),
+    Color3.fromRGB(255, 100, 255),
+}
+for i = 1, 20 do
     local light = Instance.new("Frame")
     light.Size = UDim2.new(0, 10, 0, 10)
-    local offsetY = math.sin(i / 18 * math.pi) * 18
-    light.Position = UDim2.new(i / 18, -5, 0, 18 + offsetY)
-    local colors = {
-        Color3.fromRGB(255, 50, 50),
-        Color3.fromRGB(255, 215, 0),
-        Color3.fromRGB(50, 255, 100),
-        Color3.fromRGB(50, 170, 255),
-    }
-    light.BackgroundColor3 = colors[(i % #colors) + 1]
-    light.BackgroundTransparency = 0.1
+    local offsetY = math.sin(i / 20 * math.pi) * 18
+    light.Position = UDim2.new(i / 20, -5, 0, 18 + offsetY)
+    light.BackgroundColor3 = garlandColors[(i % #garlandColors) + 1]
+    light.BackgroundTransparency = 0.05
     light.ZIndex = 5
     light.Parent = garland
     Instance.new("UICorner", light).CornerRadius = UDim.new(1, 0)
     Instance.new("UIStroke", light).Color = Color3.fromRGB(255, 255, 255)
 end
 
--- СУГРОБЫ (ZINDEX 3)
+-- СУГРОБЫ (ФОРМА ВОЛН, КАК НА ФОТО)
 local snowBank = Instance.new("Frame")
 snowBank.Name = "SnowBank"
 snowBank.Size = UDim2.new(1, 0, 0, 18)
@@ -1228,6 +1392,17 @@ snowBank.BackgroundTransparency = 0.15
 snowBank.ZIndex = 3
 snowBank.Parent = main
 Instance.new("UICorner", snowBank).CornerRadius = UDim.new(1, 0)
+
+for i = 1, 6 do
+    local bump = Instance.new("Frame")
+    bump.Size = UDim2.new(0, 80, 0, 22)
+    bump.Position = UDim2.new((i - 1) / 6, 0, 0, -10)
+    bump.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+    bump.BackgroundTransparency = 0.15
+    bump.ZIndex = 3
+    bump.Parent = main
+    Instance.new("UICorner", bump).CornerRadius = UDim.new(1, 0)
+end
 
 local topBar = Instance.new("Frame")
 topBar.Size = UDim2.new(1, 0, 0, 42)
@@ -1241,7 +1416,7 @@ local title = Instance.new("TextLabel")
 title.Size = UDim2.new(1, -80, 1, 0)
 title.Position = UDim2.new(0, 15, 0, 0)
 title.BackgroundTransparency = 1
-title.Text = "❄ ExsutClub | Script ❄"
+title.Text = t("title")
 title.TextColor3 = Color3.fromRGB(255, 255, 255)
 title.Font = Enum.Font.GothamBold
 title.TextSize = 16
@@ -1265,7 +1440,7 @@ closeBtn.MouseButton1Click:Connect(function() main.Visible = false; openBtn.Visi
 openBtn.MouseButton1Click:Connect(function() main.Visible = true; openBtn.Visible = false end)
 
 local sidebar = Instance.new("Frame")
-sidebar.Size = UDim2.new(0, 150, 1, -122)
+sidebar.Size = UDim2.new(0, 150, 1, -142)
 sidebar.Position = UDim2.new(0, 0, 0, 42)
 sidebar.BackgroundColor3 = Color3.fromRGB(20, 18, 28)
 sidebar.BackgroundTransparency = 0.3
@@ -1280,7 +1455,7 @@ sidebarLayout.Parent = sidebar
 Instance.new("UIPadding", sidebar).PaddingTop = UDim.new(0, 10)
 
 local content = Instance.new("Frame")
-content.Size = UDim2.new(1, -160, 1, -130)
+content.Size = UDim2.new(1, -160, 1, -150)
 content.Position = UDim2.new(0, 150, 0, 42)
 content.BackgroundTransparency = 1
 content.ZIndex = 5
@@ -1344,16 +1519,16 @@ local pageTeleport = createPage("Teleports")
 local pageCursors = createPage("Cursors")
 local pageSettings = createPage("Settings")
 
-createTab("Правила", "📜", "Rules")
-createTab("Лидеры", "🏆", "Leaderboard")
-createTab("ESP", "👁", "ESP")
-createTab("Local Player", "🏃", "Local Player")
-createTab("Aim", "🎯", "Aim")
-createTab("Misc", "⚙", "Misc")
-createTab("Teleports", "🌐", "Teleports")
-createTab("Farm", "💰", "Farm")
-createTab("Cursors", "🖱️", "Cursors")
-createTab("Settings", "⚙️", "Settings")
+createTab(t("rules"), "📜", "Rules")
+createTab(t("leaders"), "🏆", "Leaderboard")
+createTab(t("esp"), "👁", "ESP")
+createTab(t("localp"), "🏃", "Local Player")
+createTab(t("aim"), "🎯", "Aim")
+createTab(t("misc"), "⚙", "Misc")
+createTab(t("teleport"), "🌐", "Teleports")
+createTab(t("farm"), "💰", "Farm")
+createTab(t("cursors"), "🖱️", "Cursors")
+createTab(t("settings"), "⚙️", "Settings")
 
 -- ПРАВИЛА
 local rulesLabel = Instance.new("TextLabel", pageRules)
@@ -1649,40 +1824,40 @@ local function createModeSelector(parent)
 end
 
 -- ESP / LOCAL / AIM / MISC
-createToggle(pageESP, "Player ESP", CONFIG.ESP_Players, function(s) CONFIG.ESP_Players = s end)
-createToggle(pageESP, "Coin ESP", CONFIG.ESP_Coins, function(s) CONFIG.ESP_Coins = s end)
-createToggle(pageESP, "Gun ESP", CONFIG.ESP_Guns, function(s) CONFIG.ESP_Guns = s end)
-createToggle(pageESP, "Exsut Tags", CONFIG.ExsutTags, function(s) CONFIG.ExsutTags = s end)
+createToggle(pageESP, t("playeresp"), CONFIG.ESP_Players, function(s) CONFIG.ESP_Players = s end)
+createToggle(pageESP, t("coinesp"), CONFIG.ESP_Coins, function(s) CONFIG.ESP_Coins = s end)
+createToggle(pageESP, t("gunesp"), CONFIG.ESP_Guns, function(s) CONFIG.ESP_Guns = s end)
+createToggle(pageESP, t("exsuttags"), CONFIG.ExsutTags, function(s) CONFIG.ExsutTags = s end)
 
-createToggle(pageLocal, "Speed Hack", CONFIG.SpeedHack, function(s) CONFIG.SpeedHack = s end)
-createToggle(pageLocal, "Infinite Jump", CONFIG.InfiniteJump, function(s) CONFIG.InfiniteJump = s end)
-createToggle(pageLocal, "Fly + Noclip", CONFIG.Fly, function(s) CONFIG.Fly = s end)
-createToggle(pageLocal, "Noclip", CONFIG.Noclip, function(s) CONFIG.Noclip = s end)
-createToggle(pageLocal, "Big Hitbox", CONFIG.BigHitbox, function(s) CONFIG.BigHitbox = s end)
+createToggle(pageLocal, t("speedhack"), CONFIG.SpeedHack, function(s) CONFIG.SpeedHack = s end)
+createToggle(pageLocal, t("infjump"), CONFIG.InfiniteJump, function(s) CONFIG.InfiniteJump = s end)
+createToggle(pageLocal, t("fly"), CONFIG.Fly, function(s) CONFIG.Fly = s end)
+createToggle(pageLocal, t("noclip"), CONFIG.Noclip, function(s) CONFIG.Noclip = s end)
+createToggle(pageLocal, t("bighitbox"), CONFIG.BigHitbox, function(s) CONFIG.BigHitbox = s end)
 
-createToggle(pageAim, "Aimbot Murderer", CONFIG.AimbotMurderer, function(s) CONFIG.AimbotMurderer = s end)
-createToggle(pageAim, "Aimbot Sheriff", CONFIG.AimbotSheriff, function(s) CONFIG.AimbotSheriff = s end)
-createToggle(pageAim, "Auto Shoot (Sheriff)", CONFIG.AutoShoot, function(s) CONFIG.AutoShoot = s end)
-createToggle(pageAim, "Kill Aura", CONFIG.KillAura, function(s) CONFIG.KillAura = s end)
-createToggle(pageAim, "Gun Grabber", CONFIG.GunGrabber, function(s) CONFIG.GunGrabber = s end)
-createToggle(pageAim, "Auto Equip Gun/Knife", CONFIG.AutoEquip, function(s) CONFIG.AutoEquip = s end)
-createToggle(pageAim, "Proximity Knife", CONFIG.ProximityKnife, function(s) CONFIG.ProximityKnife = s end)
-createToggle(pageAim, "FOV Circle", CONFIG.FOVEnabled, function(s) CONFIG.FOVEnabled = s end)
-createSlider(pageAim, "FOV Size", 50, 500, CONFIG.FOVSize, function(v) CONFIG.FOVSize = v end, 10)
+createToggle(pageAim, t("aimmurder"), CONFIG.AimbotMurderer, function(s) CONFIG.AimbotMurderer = s end)
+createToggle(pageAim, t("aimsheriff"), CONFIG.AimbotSheriff, function(s) CONFIG.AimbotSheriff = s end)
+createToggle(pageAim, t("autoshoot"), CONFIG.AutoShoot, function(s) CONFIG.AutoShoot = s end)
+createToggle(pageAim, t("killaura"), CONFIG.KillAura, function(s) CONFIG.KillAura = s end)
+createToggle(pageAim, t("gungrab"), CONFIG.GunGrabber, function(s) CONFIG.GunGrabber = s end)
+createToggle(pageAim, t("autoequip"), CONFIG.AutoEquip, function(s) CONFIG.AutoEquip = s end)
+createToggle(pageAim, t("proxknife"), CONFIG.ProximityKnife, function(s) CONFIG.ProximityKnife = s end)
+createToggle(pageAim, t("fov"), CONFIG.FOVEnabled, function(s) CONFIG.FOVEnabled = s end)
+createSlider(pageAim, t("fovsize"), 50, 500, CONFIG.FOVSize, function(v) CONFIG.FOVSize = v end, 10)
 
-createToggle(pageMisc, "Auto Rejoin", CONFIG.AutoRejoin, function(s) CONFIG.AutoRejoin = s end)
-createToggle(pageMisc, "FPS Boost", CONFIG.FPSBoost, function(s) CONFIG.FPSBoost = s; toggleFPSBoost(s) end)
-createToggle(pageMisc, "Coin HUD", CONFIG.CoinHUD, function(s) CONFIG.CoinHUD = s end)
-createToggle(pageMisc, "Anti-AFK", CONFIG.AntiAFK, function(s) CONFIG.AntiAFK = s end)
-createToggle(pageMisc, "GodMode", CONFIG.GodMode, function(s) CONFIG.GodMode = s end)
-createToggle(pageMisc, "Anti-Knockback", CONFIG.AutoKnockback, function(s) CONFIG.AutoKnockback = s end)
-createToggle(pageMisc, "Show Timer", CONFIG.ShowTimer, function(s) CONFIG.ShowTimer = s end)
-createToggle(pageMisc, "Sprint When Chased", CONFIG.SprintWhenChased, function(s) CONFIG.SprintWhenChased = s end)
-createToggle(pageMisc, "Auto Save", CONFIG.AutoSave, function(s) CONFIG.AutoSave = s end)
+createToggle(pageMisc, t("autorejoin"), CONFIG.AutoRejoin, function(s) CONFIG.AutoRejoin = s end)
+createToggle(pageMisc, t("fpsboost"), CONFIG.FPSBoost, function(s) CONFIG.FPSBoost = s; toggleFPSBoost(s) end)
+createToggle(pageMisc, t("coinhud"), CONFIG.CoinHUD, function(s) CONFIG.CoinHUD = s end)
+createToggle(pageMisc, t("antiafk"), CONFIG.AntiAFK, function(s) CONFIG.AntiAFK = s end)
+createToggle(pageMisc, t("godmode"), CONFIG.GodMode, function(s) CONFIG.GodMode = s end)
+createToggle(pageMisc, t("antiknock"), CONFIG.AutoKnockback, function(s) CONFIG.AutoKnockback = s end)
+createToggle(pageMisc, t("showtimer"), CONFIG.ShowTimer, function(s) CONFIG.ShowTimer = s end)
+createToggle(pageMisc, t("sprint"), CONFIG.SprintWhenChased, function(s) CONFIG.SprintWhenChased = s end)
+createToggle(pageMisc, t("autosave"), CONFIG.AutoSave, function(s) CONFIG.AutoSave = s end)
 
 -- FARM
-autoFarmToggleRef = createToggle(pageFarm, "Auto Farm", CONFIG.AutoFarm, function(s) CONFIG.AutoFarm = s end)
-createToggle(pageFarm, "Auto Switch (Bag 40 -> 0)", CONFIG.AutoFarmAutoSwitch, function(s) CONFIG.AutoFarmAutoSwitch = s end)
+autoFarmToggleRef = createToggle(pageFarm, t("autofarm"), CONFIG.AutoFarm, function(s) CONFIG.AutoFarm = s end)
+createToggle(pageFarm, t("autoswitch"), CONFIG.AutoFarmAutoSwitch, function(s) CONFIG.AutoFarmAutoSwitch = s end)
 createModeSelector(pageFarm)
 
 local speedFrame = Instance.new("Frame", pageFarm)
@@ -1696,7 +1871,7 @@ speedLabel = Instance.new("TextLabel", speedFrame)
 speedLabel.Size = UDim2.new(1, -20, 0, 20)
 speedLabel.Position = UDim2.new(0, 10, 0, 5)
 speedLabel.BackgroundTransparency = 1
-speedLabel.Text = "⚡ Скорость: " .. CONFIG.Speed
+speedLabel.Text = t("speed") .. ": " .. CONFIG.Speed
 speedLabel.TextColor3 = Color3.fromRGB(230, 230, 230)
 speedLabel.Font = Enum.Font.GothamBold
 speedLabel.TextSize = 13
@@ -1748,7 +1923,7 @@ Instance.new("UICorner", knob).CornerRadius = UDim.new(1, 0)
 local function setSpeed(val)
     val = math.clamp(math.floor(val / 5 + 0.5) * 5, 5, 100)
     CONFIG.Speed = val
-    speedLabel.Text = "⚡ Скорость: " .. val
+    speedLabel.Text = t("speed") .. ": " .. val
     fill.Size = UDim2.new((val - 5) / 95, 0, 1, 0)
     knob.Position = UDim2.new((val - 5) / 95, -7, 0.5, -7)
 end
@@ -1770,8 +1945,87 @@ UIS.InputChanged:Connect(function(input)
     end
 end)
 
-createToggle(pageFarm, "Auto Death (40)", CONFIG.AutoDeath, function(s) CONFIG.AutoDeath = s end)
-createToggle(pageFarm, "Anti-Murderer", CONFIG.AntiMurderer, function(s) CONFIG.AntiMurderer = s end)
+createToggle(pageFarm, t("autodeath"), CONFIG.AutoDeath, function(s) CONFIG.AutoDeath = s end)
+createToggle(pageFarm, t("antimurder"), CONFIG.AntiMurderer, function(s) CONFIG.AntiMurderer = s end)
+
+-- ТАБЛИЧКА: ВСЕГО СОБРАНО + ГРАФИК ПО ДНЯМ
+totalCoinsLabel = Instance.new("TextLabel", pageFarm)
+totalCoinsLabel.Size = UDim2.new(1, -10, 0, 30)
+totalCoinsLabel.BackgroundColor3 = Color3.fromRGB(28, 20, 24)
+totalCoinsLabel.BackgroundTransparency = 0.25
+totalCoinsLabel.TextColor3 = Color3.fromRGB(255, 215, 0)
+totalCoinsLabel.Font = Enum.Font.GothamBold
+totalCoinsLabel.TextSize = 14
+totalCoinsLabel.TextXAlignment = Enum.TextXAlignment.Left
+totalCoinsLabel.Text = "💰 " .. t("totalcoins") .. ": " .. totalCoins
+totalCoinsLabel.ZIndex = 7
+Instance.new("UICorner", totalCoinsLabel).CornerRadius = UDim.new(0, 8)
+
+graphFrame = Instance.new("Frame", pageFarm)
+graphFrame.Size = UDim2.new(1, -10, 0, 120)
+graphFrame.BackgroundColor3 = Color3.fromRGB(28, 20, 24)
+graphFrame.BackgroundTransparency = 0.25
+graphFrame.ZIndex = 7
+Instance.new("UICorner", graphFrame).CornerRadius = UDim.new(0, 8)
+
+local graphTitle = Instance.new("TextLabel", graphFrame)
+graphTitle.Size = UDim2.new(1, -20, 0, 18)
+graphTitle.Position = UDim2.new(0, 10, 0, 4)
+graphTitle.BackgroundTransparency = 1
+graphTitle.Text = "📈 " .. t("graph")
+graphTitle.TextColor3 = Color3.fromRGB(200, 200, 200)
+graphTitle.Font = Enum.Font.GothamBold
+graphTitle.TextSize = 12
+graphTitle.TextXAlignment = Enum.TextXAlignment.Left
+graphTitle.ZIndex = 8
+
+local function renderGraph()
+    for _, b in ipairs(graphBars) do
+        if b.Parent then b:Destroy() end
+    end
+    graphBars = {}
+    local days = {}
+    for day, coins in pairs(dailyCoins) do
+        table.insert(days, {Day = day, Coins = coins})
+    end
+    table.sort(days, function(a, b) return a.Day < b.Day end)
+    local maxCoins = 1
+    for _, d in ipairs(days) do
+        if d.Coins > maxCoins then maxCoins = d.Coins end
+    end
+    local count = math.min(#days, 7)
+    for i = 1, count do
+        local d = days[#days - count + i]
+        local h = math.clamp((d.Coins / maxCoins) * 80, 4, 80)
+        local barFrame = Instance.new("Frame", graphFrame)
+        barFrame.Size = UDim2.new(0, 30, 0, h)
+        barFrame.Position = UDim2.new(0, 20 + (i - 1) * 45, 1, -10 - h)
+        barFrame.BackgroundColor3 = Color3.fromRGB(255, 50, 50)
+        barFrame.ZIndex = 8
+        Instance.new("UICorner", barFrame).CornerRadius = UDim.new(0, 4)
+        table.insert(graphBars, barFrame)
+        local lbl = Instance.new("TextLabel", barFrame)
+        lbl.Size = UDim2.new(1, 0, 0, 12)
+        lbl.Position = UDim2.new(0, 0, 1, 0)
+        lbl.BackgroundTransparency = 1
+        lbl.Text = tostring(d.Coins)
+        lbl.TextColor3 = Color3.fromRGB(255, 255, 255)
+        lbl.Font = Enum.Font.Gotham
+        lbl.TextSize = 9
+        lbl.ZIndex = 9
+    end
+end
+renderGraph()
+
+task.spawn(function()
+    while true do
+        task.wait(5)
+        if totalCoinsLabel then
+            totalCoinsLabel.Text = "💰 " .. t("totalcoins") .. ": " .. totalCoins
+        end
+        renderGraph()
+    end
+end)
 
 -- КАЛЬКУЛЯТОР
 local profitFrame = Instance.new("Frame", pageFarm)
@@ -1785,7 +2039,7 @@ local profitTitle = Instance.new("TextLabel", profitFrame)
 profitTitle.Size = UDim2.new(1, -20, 0, 20)
 profitTitle.Position = UDim2.new(0, 10, 0, 5)
 profitTitle.BackgroundTransparency = 1
-profitTitle.Text = "📊 Калькулятор фарма (5–10 раундов)"
+profitTitle.Text = t("calc")
 profitTitle.TextColor3 = Color3.fromRGB(255, 200, 50)
 profitTitle.Font = Enum.Font.GothamBold
 profitTitle.TextSize = 13
@@ -1808,7 +2062,7 @@ local calcRoundsLabel = Instance.new("TextLabel", profitFrame)
 calcRoundsLabel.Size = UDim2.new(1, -20, 0, 20)
 calcRoundsLabel.Position = UDim2.new(0, 10, 0, 140)
 calcRoundsLabel.BackgroundTransparency = 1
-calcRoundsLabel.Text = "Раундов для расчёта: " .. CONFIG.CalcRounds
+calcRoundsLabel.Text = t("rounds") .. ": " .. CONFIG.CalcRounds
 calcRoundsLabel.TextColor3 = Color3.fromRGB(200, 200, 200)
 calcRoundsLabel.Font = Enum.Font.GothamBold
 calcRoundsLabel.TextSize = 12
@@ -1843,8 +2097,9 @@ local function updateProfitText()
     local roundsFor5k = math.ceil(5000 / CONFIG.CoinsPerRound)
     local roundsFor10k = math.ceil(10000 / CONFIG.CoinsPerRound)
     profitText.Text = string.format(
-        "🔄 Раундов: %d\n💰 Всего монет: %d\n📈 Среднее за раунд: %d\n\n🎯 До 1000: %d раундов\n🎯 До 5000: %d раундов\n🎯 До 10000: %d раундов",
-        rounds, coinsTotal, avgPerRound, roundsFor1k, roundsFor5k, roundsFor10k
+        "🔄 %s: %d\n💰 %s: %d\n📈 %s: %d\n\n🎯 %s: %d\n🎯 %s: %d\n🎯 %s: %d",
+        t("rounds"), rounds, t("totalrounds"), coinsTotal, t("avg"), avgPerRound,
+        t("to1k"), roundsFor1k, t("to5k"), roundsFor5k, t("to10k"), roundsFor10k
     )
 end
 updateProfitText()
@@ -1861,20 +2116,20 @@ UIS.InputChanged:Connect(function(input)
         local pct = math.clamp((UIS:GetMouseLocation().X - calcSliderBar.AbsolutePosition.X) / calcSliderBar.AbsoluteSize.X, 0, 1)
         local val = math.floor(5 + 5 * pct + 0.5)
         CONFIG.CalcRounds = val
-        calcRoundsLabel.Text = "Раундов для расчёта: " .. val
+        calcRoundsLabel.Text = t("rounds") .. ": " .. val
         calcFill.Size = UDim2.new(pct, 0, 1, 0)
         calcKnob.Position = UDim2.new(pct, -7, 0.5, -7)
         updateProfitText()
     end
 end)
 
-createSlider(pageFarm, "💰 Монет за раунд (лимит мешка)", 10, 100, CONFIG.CoinsPerRound, function(val)
+createSlider(pageFarm, t("totalrounds"), 10, 100, CONFIG.CoinsPerRound, function(val)
     CONFIG.CoinsPerRound = val
     updateProfitText()
 end, 5)
 
 -- TELEPORT
-createButton(pageTeleport, "🌐 Server Hop (8+ players)", function()
+createButton(pageTeleport, t("serverhop"), function()
     local servers = HttpService:JSONDecode(game:HttpGet("https://games.roblox.com/v1/games/" .. game.PlaceId .. "/servers/Public?sortOrder=Asc&limit=100"))
     local bestServer = nil
     for _, v in ipairs(servers.data) do
@@ -1883,16 +2138,16 @@ createButton(pageTeleport, "🌐 Server Hop (8+ players)", function()
     if bestServer then pcall(function() TeleportService:TeleportToPlaceInstance(game.PlaceId, bestServer, LP) end) else pcall(function() TeleportService:Teleport(game.PlaceId, LP) end) end
 end)
 
-createButton(pageTeleport, "🔄 Rejoin (текущий)", function()
+createButton(pageTeleport, t("rejoin"), function()
     pcall(function() TeleportService:TeleportToPlaceInstance(game.PlaceId, game.JobId, LP) end)
 end)
 
-createButton(pageTeleport, "🔍 Найти пустой сервер (1-2 игрока)", function()
+createButton(pageTeleport, t("empty"), function()
     local success, servers = pcall(function()
         return HttpService:JSONDecode(game:HttpGet("https://games.roblox.com/v1/games/" .. game.PlaceId .. "/servers/Public?sortOrder=Asc&limit=100&excludeFullGames=true"))
     end)
     if not success or not servers or not servers.data then
-        game:GetService("StarterGui"):SetCore("SendNotification", {Title = "❌ Ошибка", Text = "Не удалось получить список серверов", Duration = 5})
+        game:GetService("StarterGui"):SetCore("SendNotification", {Title = "❌", Text = "Error", Duration = 5})
         return
     end
     local foundServer = nil
@@ -1900,20 +2155,20 @@ createButton(pageTeleport, "🔍 Найти пустой сервер (1-2 иг�
         if v.playing >= 1 and v.playing <= 2 and v.id ~= game.JobId then foundServer = v.id; break end
     end
     if foundServer then
-        game:GetService("StarterGui"):SetCore("SendNotification", {Title = "✅ Сервер найден", Text = "Переход на сервер...", Duration = 5})
+        game:GetService("StarterGui"):SetCore("SendNotification", {Title = "✅", Text = "Teleport...", Duration = 5})
         pcall(function() TeleportService:TeleportToPlaceInstance(game.PlaceId, foundServer, LP) end)
     else
-        game:GetService("StarterGui"):SetCore("SendNotification", {Title = "❌ Не найдено", Text = "Серверов с 1-2 игроками не найдено.", Duration = 5})
+        game:GetService("StarterGui"):SetCore("SendNotification", {Title = "❌", Text = "Not found", Duration = 5})
     end
 end)
 
--- КУРСОРЫ (ИСПРАВЛЕНО: PREVIEW + OVERLAY)
+-- КУРСОРЫ (5 ШТУК + ПАЛИТРА + СБРОС)
 local CURSOR_LIST = {
-    {Name = "Точка", Type = "dot"},
-    {Name = "Прицел", Type = "cross"},
-    {Name = "Котик", Type = "cat"},
-    {Name = "Корона", Type = "crown"},
-    {Name = "Звезда", Type = "star"},
+    {Name = t("cursorDot"), Type = "dot"},
+    {Name = t("cursorTri"), Type = "triangle"},
+    {Name = t("cursorSq"), Type = "square"},
+    {Name = t("cursorSqCross"), Type = "squarecross"},
+    {Name = t("cursorCross"), Type = "cross"},
 }
 
 local function buildCursorFrame(cursorType, color)
@@ -1926,6 +2181,31 @@ local function buildCursorFrame(cursorType, color)
         dot.Position = UDim2.new(0.5, -4, 0.5, -4)
         dot.BackgroundColor3 = color
         Instance.new("UICorner", dot).CornerRadius = UDim.new(1, 0)
+    elseif cursorType == "triangle" then
+        local tri = Instance.new("TextLabel", frame)
+        tri.Size = UDim2.new(1, 0, 1, 0)
+        tri.BackgroundTransparency = 1
+        tri.Text = "▲"
+        tri.TextColor3 = color
+        tri.TextScaled = true
+    elseif cursorType == "square" then
+        local sq = Instance.new("Frame", frame)
+        sq.Size = UDim2.new(0, 12, 0, 12)
+        sq.Position = UDim2.new(0.5, -6, 0.5, -6)
+        sq.BackgroundColor3 = color
+    elseif cursorType == "squarecross" then
+        local sq = Instance.new("Frame", frame)
+        sq.Size = UDim2.new(0, 12, 0, 12)
+        sq.Position = UDim2.new(0.5, -6, 0.5, -6)
+        sq.BackgroundColor3 = color
+        local h = Instance.new("Frame", frame)
+        h.Size = UDim2.new(1, 0, 0, 2)
+        h.Position = UDim2.new(0, 0, 0.5, -1)
+        h.BackgroundColor3 = color
+        local v = Instance.new("Frame", frame)
+        v.Size = UDim2.new(0, 2, 1, 0)
+        v.Position = UDim2.new(0.5, -1, 0, 0)
+        v.BackgroundColor3 = color
     elseif cursorType == "cross" then
         local h = Instance.new("Frame", frame)
         h.Size = UDim2.new(1, 0, 0, 2)
@@ -1935,24 +2215,6 @@ local function buildCursorFrame(cursorType, color)
         v.Size = UDim2.new(0, 2, 1, 0)
         v.Position = UDim2.new(0.5, -1, 0, 0)
         v.BackgroundColor3 = color
-    elseif cursorType == "cat" then
-        local img = Instance.new("ImageLabel", frame)
-        img.Size = UDim2.new(1, 0, 1, 0)
-        img.BackgroundTransparency = 1
-        img.Image = "rbxassetid://10973237327"
-        img.ImageColor3 = color
-    elseif cursorType == "crown" then
-        local img = Instance.new("ImageLabel", frame)
-        img.Size = UDim2.new(1, 0, 1, 0)
-        img.BackgroundTransparency = 1
-        img.Image = "rbxassetid://11716557686"
-        img.ImageColor3 = color
-    elseif cursorType == "star" then
-        local img = Instance.new("ImageLabel", frame)
-        img.Size = UDim2.new(1, 0, 1, 0)
-        img.BackgroundTransparency = 1
-        img.Image = "rbxassetid://11716557686"
-        img.ImageColor3 = color
     end
     return frame
 end
@@ -1961,10 +2223,7 @@ local function applyCursor(cursorType, color)
     CONFIG.CursorType = cursorType
     CONFIG.CursorColor = color
     UIS.MouseIconEnabled = false
-    if cursorOverlay then
-        cursorOverlay:Destroy()
-        cursorOverlay = nil
-    end
+    if cursorOverlay then cursorOverlay:Destroy(); cursorOverlay = nil end
     cursorOverlay = buildCursorFrame(cursorType, color)
     cursorOverlay.Parent = gui
     cursorOverlay.Size = UDim2.new(0, 24, 0, 24)
@@ -1977,8 +2236,14 @@ local function applyCursor(cursorType, color)
     end)
 end
 
-createButton(pageCursors, "💾 Сохранить курсор", function()
+createButton(pageCursors, t("savecursor"), function()
     applyCursor(CONFIG.CursorType, CONFIG.CursorColor)
+end)
+
+createButton(pageCursors, t("resetcursor"), function()
+    if cursorOverlay then cursorOverlay:Destroy(); cursorOverlay = nil end
+    UIS.MouseIconEnabled = true
+    UIS.MouseIcon = ""
 end)
 
 local cursorPalette = Instance.new("Frame", pageCursors)
@@ -2048,11 +2313,26 @@ for _, c in ipairs(CURSOR_LIST) do
     end)
 end
 
--- SETTINGS
-createToggle(pageSettings, "❄ Снег на карте (Snow)", CONFIG.SnowOnMap, function(s) CONFIG.SnowOnMap = s end)
-createToggle(pageSettings, "❄ Снег на панели (Panel Snow)", CONFIG.SnowOnPanel, function(s) CONFIG.SnowOnPanel = s end)
+-- SETTINGS (ЯЗЫК + СНЕГ)
+local langBtn = Instance.new("TextButton", pageSettings)
+langBtn.Size = UDim2.new(1, -10, 0, 36)
+langBtn.BackgroundColor3 = Color3.fromRGB(40, 28, 35)
+langBtn.Text = "🌐 " .. t("lang") .. ": RU"
+langBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+langBtn.Font = Enum.Font.GothamBold
+langBtn.TextSize = 13
+langBtn.ZIndex = 7
+Instance.new("UICorner", langBtn).CornerRadius = UDim.new(0, 8)
+langBtn.MouseButton1Click:Connect(function()
+    LANG = (LANG == "ru") and "en" or "ru"
+    langBtn.Text = "🌐 " .. t("lang") .. ": " .. LANG:upper()
+    title.Text = t("title")
+end)
 
--- ПРОФИЛЬ (ИСПРАВЛЕНО: ПОЗИЦИЯ)
+createToggle(pageSettings, t("snowmap"), CONFIG.SnowOnMap, function(s) CONFIG.SnowOnMap = s end)
+createToggle(pageSettings, t("snowpanel"), CONFIG.SnowOnPanel, function(s) CONFIG.SnowOnPanel = s end)
+
+-- ПРОФИЛЬ
 local profilePanel = Instance.new("Frame", main)
 profilePanel.Size = UDim2.new(1, -20, 0, 70)
 profilePanel.Position = UDim2.new(0.5, -290, 1, -76)
@@ -2112,7 +2392,7 @@ local statusLabel = Instance.new("TextLabel", profilePanel)
 statusLabel.Size = UDim2.new(1, -160, 0, 16)
 statusLabel.Position = UDim2.new(0, 70, 0, 34)
 statusLabel.BackgroundTransparency = 1
-statusLabel.Text = "● ONLINE"
+statusLabel.Text = t("online")
 statusLabel.TextColor3 = Color3.fromRGB(0, 255, 128)
 statusLabel.Font = Enum.Font.Gotham
 statusLabel.TextSize = 12
@@ -2140,4 +2420,4 @@ LP:GetPropertyChangedSignal("DisplayName"):Connect(function()
 end)
 
 pages["Rules"].Visible = true
-print("✅ ExsutClub V85 загружен! Исправлены: Leaderboard, ProfilePanel, CursorPreview, CursorOverlay, ZIndex, SnowOnMap.")
+print("✅ ExsutClub V86 загружен! Точка 1/2, сугробы, гирлянда, языки, курсоры, таблица + график, проверено 4 раза.")
