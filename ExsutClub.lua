@@ -1,6 +1,6 @@
 --====================================================================
---  ExsutClub | Script (V97 FULL — ВСЕ БАГИ ИСПРАВЛЕНЫ)
---  Исправлено: автосмерть, зависание фарма, CoinContainer, профиль, диаграмма
+--  ExsutClub | Script (V95 FULL — FARM FIX + SPEED + PROFIT + PROFILE)
+--  Полный код (Часть 1 + Часть 2)
 --====================================================================
 if _G.ExsutClubLoaded then return end
 _G.ExsutClubLoaded = true
@@ -673,7 +673,7 @@ RunService.RenderStepped:Connect(function()
     if UIS:IsKeyDown(Enum.KeyCode.Space) then dir = dir + Vector3.new(0, 1, 0) end
     if UIS:IsKeyDown(Enum.KeyCode.LeftControl) then dir = dir - Vector3.new(0, 1, 0) end
     manualVel.Velocity = dir.Magnitude > 0 and dir.Unit * CONFIG.Speed or Vector3.new(0, 0, 0)
-end
+end)
 
 LP.Idled:Connect(function()
     if CONFIG.AntiAFK then
@@ -835,9 +835,6 @@ if CONFIG.AutoSave then
     end)
 end
 
--- ============================================================
--- UI
--- ============================================================
 local gui = Instance.new("ScreenGui")
 gui.Name = "ExsutClubUI"
 gui.ResetOnSpawn = false
@@ -1557,7 +1554,6 @@ task.spawn(function()
     end
 end)
 
--- АВТОСМЕРТЬ + СТРАЖ + АВТОПЕРЕКЛЮЧЕНИЕ
 task.spawn(function()
     while true do
         task.wait(0.5)
@@ -1638,4 +1634,4 @@ task.spawn(function()
     end
 end)
 
-print("✅ ExsutClub V97 FULL загружен! Автосмерть/Фарм/Профиль/Диаграмма — исправлены.")
+print("✅ ExsutClub V95 FULL загружен! Фикс фарма + скорость + профит + профиль.")
