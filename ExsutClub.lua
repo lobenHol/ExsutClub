@@ -1,6 +1,6 @@
 --====================================================================
---  ExsutClub | Script (V101 FULL — ФИНАЛЬНЫЙ ФИКС ЗАВИСАНИЯ ФАРМА)
---  lastFarmMove обновляется в паузах, heartbeat не трогает живой поток
+--  ExsutClub | Script (V103 FULL — НОВЫЙ АВТОФАРМ + ВСЕ ФИКСЫ)
+--  Автофарм: AlignPosition + слайдер скорости + автосмерть 40
 --====================================================================
 if _G.ExsutClubLoaded then return end
 _G.ExsutClubLoaded = true
@@ -95,252 +95,55 @@ local leaderboardData, leaderboardUI = {}, nil
 local totalCoins, dailyCoins = 0, {}
 local fovFrame, fovStroke = nil, nil
 local lastHrpPos = Vector3.new(0, 0, 0)
-local lastCheckTime = 0
 local lastTeleportReset = 0
 local farmDisabledByLobby = false
 local waitingForBagReset = false
 local timerLabel = nil
 local autoFarmToggleRef = nil
-local lastFarmMove = 0
 local playTimeStart = tick()
 local deathsCount = 0
 local profileTimeLbl, profileCoinsLbl, profileDeathsLbl = nil, nil, nil
-local lastBagCoinTime = 0
 local humanDiedConn = nil
+local alignPos, alignAttachment = nil, nil
+local currentTarget = nil
 
-local Octree = {}
-Octree.__index = Octree
-function Octree.new() return setmetatable({nodes = {}}, Octree) end
-function Octree:ClearAllNodes() self.nodes = {} end
-function Octree:CreateNode(position, object) table.insert(self.nodes, {Position = position, Object = object}) end
-function Octree:RemoveNode(node)
-    for i, n in ipairs(self.nodes) do
-        if n == node or n.Object == node.Object then table.remove(self.nodes, i); return end
-    end
-end
-function Octree:FindFirstNode(object)
-    for _, n in ipairs(self.nodes) do if n.Object == object then return n end end
-    return nil
-end
-function Octree:GetNearest(position, radius, maxCount)
-    local result = {}
-    for _, n in ipairs(self.nodes) do
-        local d = (n.Position - position).Magnitude
-        if d <= radius then table.insert(result, {Distance = d, Object = n.Object, Position = n.Position}) end
-    end
-    table.sort(result, function(a, b) return a.Distance < b.Distance end)
-    local out = {}
-    for i = 1, math.min(maxCount or 1, #result) do out[i] = result[i] end
-    return out
+local function stopFarmMovement()
+    if alignPos then pcall(function() alignPos:Destroy() end); alignPos = nil end
+    if alignAttachment then pcall(function() alignAttachment:Destroy() end); alignAttachment = nil end
 end
 
-local rt = {}
-rt.Players = Players
-rt.player = LP
-rt.coinContainer = nil
-rt.octree = Octree.new()
-rt.Material = Enum.Material.Ice
-rt.TpBackToStart = true
-rt.radius = 200
-rt.walkspeed = 25
-rt.touchedCoins = {}
-rt.positionChangeConnections = setmetatable({}, { __mode = "v" })
-rt.Added = nil
-rt.Removing = nil
-rt.MainGUI = LP.PlayerGui:FindFirstChild("MainGUI") or LP.PlayerGui:WaitForChild("MainGUI", 10)
-rt.farmRunning = false
-rt.farmThread = nil
+local function updateFarmMovement(targetPos)
+    local char = LP.Character
+    local hrp = char and char:FindFirstChild("HumanoidRootPart")
+    if not hrp then return end
+    if not alignPos or alignPos.Parent ~= hrp then
+        stopFarmMovement()
+        alignPos = Instance.new("AlignPosition")
+        alignPos.Mode = Enum.PositionAlignmentMode.OneAttachment
+        alignPos.MaxForce = math.huge
+        alignPos.MaxVelocity = CONFIG.Speed
+        alignPos.Responsiveness = 30
+        alignPos.Parent = hrp
+        alignAttachment = Instance.new("Attachment")
+        alignAttachment.Parent = hrp
+        alignPos.Attachment0 = alignAttachment
+    end
+    alignPos.Position = targetPos
+    alignPos.MaxVelocity = CONFIG.Speed
+end
 
-function rt:Character() return self.player.Character or self.player.CharacterAdded:Wait() end
-function rt:GetCoinContainer()
-    for _, v in workspace:GetDescendants() do
-        if v.Name == "CoinContainer" or v.Name:lower():find("coincontainer") then return v end
-    end
-    return nil
-end
-function rt.Disconnect(connection)
-    if typeof(connection) ~= "RBXScriptConnection" then return end
-    if connection.Connected then connection:Disconnect() end
-end
-local function isCoinTouched(coin) return rt.touchedCoins[coin] end
-local function markCoinAsTouched(coin)
-    rt.touchedCoins[coin] = true
-    local node = rt.octree:FindFirstNode(coin)
-    if node then rt.octree:RemoveNode(node) end
-end
-local function setupTouchTracking(coin)
-    local touchInterest = coin:FindFirstChildWhichIsA("TouchTransmitter")
-    if touchInterest then
-        local connection
-        connection = touchInterest.AncestryChanged:Connect(function(_, parent)
-            if parent == nil then markCoinAsTouched(coin); rt.Disconnect(connection) end
-        end)
-        rt.positionChangeConnections[coin] = connection
-    end
-end
-local function setupPositionTracking(coin, LastPositonY)
-    local connection
-    connection = coin:GetPropertyChangedSignal("Position"):Connect(function()
-        local currentY = coin.Position.Y
-        if LastPositonY and LastPositonY ~= currentY then
-            markCoinAsTouched(coin); rt.Disconnect(connection); coin:Destroy(); return
-        end
-    end)
-    rt.positionChangeConnections[coin] = connection
-end
-local function populateOctree()
-    rt.octree:ClearAllNodes()
-    if not rt.coinContainer then return end
-    for _, descendant in pairs(rt.coinContainer:GetDescendants()) do
-        if descendant:IsA("TouchTransmitter") then
-            local parentCoin = descendant.Parent
-            if not isCoinTouched(parentCoin) then
-                rt.octree:CreateNode(parentCoin.Position, parentCoin)
-                setupTouchTracking(parentCoin)
-            end
-            setupPositionTracking(parentCoin, parentCoin.Position.Y)
+local function refreshCoinCache()
+    local now = tick()
+    if now - lastCoinScan < 0.4 then return end
+    lastCoinScan = now
+    coinCache = {}
+    if #collected > 500 then collected = {} end
+    for _, obj in ipairs(workspace:GetDescendants()) do
+        if (obj.Name == "Coin_Server" or obj.Name == "MainCoin") and obj:IsA("BasePart") then
+            if not collected[obj] then table.insert(coinCache, obj) end
         end
     end
-    rt.Added = rt.coinContainer.DescendantAdded:Connect(function(descendant)
-        if descendant:IsA("MeshPart") and descendant.Material == rt.Material then
-            local parentCoin = descendant.Parent
-            if not isCoinTouched(parentCoin) then
-                rt.octree:CreateNode(parentCoin.Position, parentCoin)
-                setupTouchTracking(parentCoin)
-                setupPositionTracking(parentCoin, parentCoin.Position.Y)
-            end
-        end
-    end)
-    rt.Removing = rt.coinContainer.DescendantRemoving:Connect(function(descendant)
-        if descendant:IsA("TouchTransmitter") and descendant.Parent.Name == "Coin_Server" then
-            local parentCoin = descendant.Parent
-            if isCoinTouched(parentCoin) then markCoinAsTouched(parentCoin) end
-        end
-    end)
 end
-local function moveToPositionSlowly(targetPosition, duration)
-    local char = rt:Character()
-    rt.humanoidRootPart = char.PrimaryPart
-    local startPosition = rt.humanoidRootPart.Position
-    local startTime = tick()
-    while true do
-        if not rt.farmRunning then break end
-        local elapsedTime = tick() - startTime
-        local alpha = math.min(elapsedTime / duration, 1)
-        char:PivotTo(CFrame.new(startPosition:Lerp(targetPosition, alpha)))
-        lastFarmMove = tick()
-        if alpha >= 1 then task.wait(0.2); break end
-        task.wait()
-    end
-end
-local function collectCoins()
-    local function cleanup()
-        rt.farmRunning = false
-        rt.farmThread = nil
-    end
-    rt.coinContainer = rt:GetCoinContainer()
-    if not rt.coinContainer then
-        warn("❌ CoinContainer не найден — ждём")
-        cleanup()
-        return
-    end
-    rt.waypoint = rt:Character():GetPivot()
-    populateOctree()
-    while rt.farmRunning do
-        lastFarmMove = tick()
-        if rt.MainGUI and rt.MainGUI:FindFirstChild("Game") then
-            local gameGui = rt.MainGUI.Game
-            local coinBags = gameGui:FindFirstChild("CoinBags")
-            local container = coinBags and coinBags:FindFirstChild("Container")
-            local coin = container and container:FindFirstChild("Coin")
-            local fullLabel = coin and coin:FindFirstChild("Full")
-            if fullLabel and fullLabel.Visible then break end
-            local snowToken = container and container:FindFirstChild("SnowToken")
-            local fullIcon = snowToken and snowToken:FindFirstChild("FullBagIcon")
-            if fullIcon and fullIcon.Visible then break end
-        end
-        local char = rt:Character()
-        local hrp = char and char.PrimaryPart
-        if not hrp then
-            task.wait(0.5)
-            lastFarmMove = tick()
-        else
-            local nearestNode = rt.octree:GetNearest(hrp.Position, rt.radius, 1)[1]
-            if nearestNode then
-                local closestCoin = nearestNode.Object
-                if closestCoin and closestCoin.Parent and not isCoinTouched(closestCoin) then
-                    local closestCoinPosition = closestCoin.Position
-                    local distance = (hrp.Position - closestCoinPosition).Magnitude
-                    local duration = distance / rt.walkspeed
-                    moveToPositionSlowly(closestCoinPosition, duration)
-                    markCoinAsTouched(closestCoin)
-                    task.wait(0.2)
-                    lastFarmMove = tick()
-                end
-            else
-                task.wait(1)
-                lastFarmMove = tick()
-            end
-        end
-    end
-    cleanup()
-    if rt.TpBackToStart and rt:Character() then
-        rt:Character():PivotTo(rt.waypoint)
-    end
-end
-local function startZynicFarm()
-    local cc = rt:GetCoinContainer()
-    if not cc then
-        warn("❌ CoinContainer не найден — подожди и попробуй снова")
-        rt.farmRunning = false
-        return
-    end
-    if not rt.MainGUI then
-        warn("❌ MainGUI не найден")
-        rt.farmRunning = false
-        return
-    end
-    if rt.farmThread then
-        pcall(function() coroutine.close(rt.farmThread) end)
-        rt.farmThread = nil
-    end
-    rt.farmRunning = true
-    lastFarmMove = tick()
-    rt.farmThread = coroutine.create(collectCoins)
-    coroutine.resume(rt.farmThread)
-end
-local function stopZynicFarm()
-    rt.farmRunning = false
-    if rt.farmThread then
-        pcall(function() coroutine.close(rt.farmThread) end)
-        rt.farmThread = nil
-    end
-    for _, connection in pairs(rt.positionChangeConnections) do rt.Disconnect(connection) end
-    rt.Disconnect(rt.Added)
-    rt.Disconnect(rt.Removing)
-    rt.touchedCoins = {}
-end
-LP.CharacterRemoving:Connect(function() stopZynicFarm() end)
-
-task.spawn(function()
-    while true do
-        task.wait(1)
-        if CONFIG.AutoFarm and not isInLobbyCache then
-            local threadDead = true
-            if rt.farmThread then
-                local ok, status = pcall(function() return coroutine.status(rt.farmThread) end)
-                if ok and status ~= "dead" then
-                    threadDead = false
-                end
-            end
-            if threadDead then
-                rt.farmRunning = false
-                rt.farmThread = nil
-                startZynicFarm()
-            end
-        end
-    end
-end)
 
 local function isInLobby()
     local pgui = LP:FindFirstChild("PlayerGui")
@@ -484,7 +287,11 @@ local function attachDiedCounter(char)
 end
 
 LP.CharacterAdded:Connect(function(char)
+    stopFarmMovement()
     roleCache = {}; collected = {}; antiMurdererCooldown = 0; lastHrpPos = Vector3.new(0, 0, 0)
+    currentTarget = nil
+    waitingForBagReset = false
+    farmDisabledByLobby = false
     char:WaitForChild("HumanoidRootPart", 5)
     char:WaitForChild("Humanoid", 5)
     attachDiedCounter(char)
@@ -649,7 +456,7 @@ end)
 
 RunService.Stepped:Connect(function()
     if not LP.Character then return end
-    if CONFIG.Noclip or CONFIG.Fly then
+    if CONFIG.Noclip or CONFIG.Fly or CONFIG.AutoFarm then
         for _, p in ipairs(LP.Character:GetDescendants()) do
             if p:IsA("BasePart") then p.CanCollide = false end
         end
@@ -665,6 +472,7 @@ RunService.RenderStepped:Connect(function()
         if manualVel then manualVel:Destroy(); manualVel = nil end
         return
     end
+    if CONFIG.AutoFarm then return end
     local hrp = LP.Character and LP.Character:FindFirstChild("HumanoidRootPart")
     if not hrp then return end
     if not manualVel then
@@ -842,6 +650,121 @@ if CONFIG.AutoSave then
         end
     end)
 end
+
+-- ============================================================
+-- НОВЫЙ АВТОФАРМ
+-- ============================================================
+task.spawn(function()
+    while true do
+        if CONFIG.AutoFarm then
+            if isInLobbyCache then
+                stopFarmMovement()
+                currentTarget = nil
+                task.wait(0.5)
+            else
+                refreshCoinCache()
+                local char = LP.Character
+                local hrp = char and char:FindFirstChild("HumanoidRootPart")
+                local hum = char and char:FindFirstChildOfClass("Humanoid")
+                if not hrp or not hum or hum.Health <= 0 then
+                    stopFarmMovement()
+                    currentTarget = nil
+                    task.wait(0.3)
+                elseif #coinCache == 0 then
+                    stopFarmMovement()
+                    task.wait(0.25)
+                else
+                    if currentTarget and (not currentTarget.Parent or collected[currentTarget]) then
+                        currentTarget = nil
+                        stopFarmMovement()
+                    end
+                    local best, bestDist = nil, math.huge
+                    for _, c in ipairs(coinCache) do
+                        if c.Parent and not collected[c] then
+                            local d = (c.Position - hrp.Position).Magnitude
+                            if d < bestDist then bestDist = d; best = c end
+                        end
+                    end
+                    currentTarget = best
+                    if currentTarget then
+                        local dist = (currentTarget.Position - hrp.Position).Magnitude
+                        if dist < 3 then
+                            stopFarmMovement()
+                            collected[currentTarget] = true
+                            currentTarget = nil
+                            task.wait(0.05)
+                        else
+                            updateFarmMovement(currentTarget.Position)
+                            task.wait(0.04)
+                        end
+                    else
+                        stopFarmMovement()
+                        task.wait(0.15)
+                    end
+                end
+            end
+        else
+            stopFarmMovement()
+            currentTarget = nil
+            task.wait(0.5)
+        end
+    end
+end)
+
+-- ============================================================
+-- АВТОСМЕРТЬ (40) + АВТОПЕРЕКЛЮЧЕНИЕ
+-- ============================================================
+task.spawn(function()
+    while true do
+        task.wait(0.5)
+        local char = LP.Character
+        local hum = char and char:FindFirstChildOfClass("Humanoid")
+        local count = getBagCoinCount()
+        if isInLobbyCache then
+            if CONFIG.AutoFarm and CONFIG.AutoFarmAutoSwitch then
+                CONFIG.AutoFarm = false
+                farmDisabledByLobby = true
+                if autoFarmToggleRef then
+                    autoFarmToggleRef.btn.BackgroundColor3 = Color3.fromRGB(50,45,50)
+                    autoFarmToggleRef.circle.Position = UDim2.new(0,2,0.5,-8)
+                end
+                stopFarmMovement()
+                currentTarget = nil
+            end
+        else
+            if farmDisabledByLobby then
+                farmDisabledByLobby = false
+            end
+            if count >= CONFIG.AutoDeathBagLimit and not waitingForBagReset then
+                if CONFIG.AutoDeath then
+                    waitingForBagReset = true
+                    if CONFIG.AutoFarmAutoSwitch then
+                        CONFIG.AutoFarm = false
+                        if autoFarmToggleRef then
+                            autoFarmToggleRef.btn.BackgroundColor3 = Color3.fromRGB(50,45,50)
+                            autoFarmToggleRef.circle.Position = UDim2.new(0,2,0.5,-8)
+                        end
+                    end
+                    stopFarmMovement()
+                    currentTarget = nil
+                    updateLeaderboardEntry(LP.Name, count)
+                    if hum and hum.Health > 0 then hum.Health = 0 end
+                    task.wait(3)
+                    collected = {}
+                end
+            elseif count == 0 and CONFIG.AutoFarmAutoSwitch and waitingForBagReset then
+                if not CONFIG.AutoFarm and not farmDisabledByLobby then
+                    CONFIG.AutoFarm = true
+                    if autoFarmToggleRef then
+                        autoFarmToggleRef.btn.BackgroundColor3 = Color3.fromRGB(255,50,50)
+                        autoFarmToggleRef.circle.Position = UDim2.new(1,-18,0.5,-8)
+                    end
+                end
+                waitingForBagReset = false
+            end
+        end
+    end
+end)
 
 -- ============================================================
 -- UI
@@ -1298,12 +1221,15 @@ createToggle(pageMisc, t("autosave"), CONFIG.AutoSave, function(s) CONFIG.AutoSa
 createLabel(pageFarm, "— АВТОФАРМ (EXSUT) —")
 local farmBtn = createToggle(pageFarm, t("autofarm"), false, function(s)
     CONFIG.AutoFarm = s
-    if s then startZynicFarm() else stopZynicFarm() end
+    if not s then
+        stopFarmMovement()
+        currentTarget = nil
+    end
 end)
 autoFarmToggleRef = farmBtn
-createSlider(pageFarm, t("speed"), 10, 150, 25, function(val)
+createSlider(pageFarm, t("speed"), 10, 150, CONFIG.Speed, function(val)
     CONFIG.Speed = val
-    rt.walkspeed = val
+    if alignPos then alignPos.MaxVelocity = val end
 end)
 
 createLabel(pageFarm, "📊 ПРОФИТ")
@@ -1565,6 +1491,7 @@ task.spawn(function()
     end
 end)
 
+-- СТРАЖ ТЕЛЕПОРТА
 task.spawn(function()
     while true do
         task.wait(0.5)
@@ -1574,75 +1501,13 @@ task.spawn(function()
             local now = tick()
             local jump = (hrp.Position - lastHrpPos).Magnitude
             if lastHrpPos ~= Vector3.new(0,0,0) and jump > 120 and now - lastTeleportReset > 1 then
-                stopZynicFarm()
+                stopFarmMovement()
+                currentTarget = nil
                 lastTeleportReset = now
             end
             lastHrpPos = hrp.Position
         end
-        local count = getBagCoinCount()
-        if count > 0 then lastBagCoinTime = tick() end
-        local lobby = isInLobbyCache
-        local char = LP.Character
-        local hum = char and char:FindFirstChildOfClass("Humanoid")
-        if CONFIG.AutoDeath or CONFIG.AutoFarmAutoSwitch then
-            if lobby then
-                if CONFIG.AutoFarm and CONFIG.AutoFarmAutoSwitch then
-                    CONFIG.AutoFarm = false
-                    farmDisabledByLobby = true
-                    if autoFarmToggleRef then
-                        autoFarmToggleRef.btn.BackgroundColor3 = Color3.fromRGB(50,45,50)
-                        autoFarmToggleRef.circle.Position = UDim2.new(0,2,0.5,-8)
-                    end
-                    stopZynicFarm()
-                end
-                stopZynicFarm()
-            else
-                local bagFull = false
-                if count >= CONFIG.AutoDeathBagLimit then bagFull = true
-                else
-                    if rt.MainGUI and rt.MainGUI:FindFirstChild("Game") then
-                        local gameGui = rt.MainGUI.Game
-                        local coinBags = gameGui:FindFirstChild("CoinBags")
-                        local container = coinBags and coinBags:FindFirstChild("Container")
-                        local coin = container and container:FindFirstChild("Coin")
-                        local fullLabel = coin and coin:FindFirstChild("Full")
-                        if fullLabel and fullLabel.Visible and fullLabel.Text == "Full!" then bagFull = true end
-                        local snowToken = container and container:FindFirstChild("SnowToken")
-                        local fullIcon = snowToken and snowToken:FindFirstChild("FullBagIcon")
-                        if fullIcon and fullIcon.Visible then bagFull = true end
-                    end
-                    if count >= 35 and tick() - lastBagCoinTime > 45 then bagFull = true end
-                end
-                if bagFull and not waitingForBagReset then
-                    if CONFIG.AutoDeath then
-                        waitingForBagReset = true
-                        if CONFIG.AutoFarmAutoSwitch then
-                            CONFIG.AutoFarm = false
-                            if autoFarmToggleRef then
-                                autoFarmToggleRef.btn.BackgroundColor3 = Color3.fromRGB(50,45,50)
-                                autoFarmToggleRef.circle.Position = UDim2.new(0,2,0.5,-8)
-                            end
-                        end
-                        stopZynicFarm()
-                        updateLeaderboardEntry(LP.Name, count)
-                        if hum and hum.Health > 0 then hum.Health = 0 end
-                        task.wait(3)
-                        collected = {}
-                    end
-                elseif count == 0 and CONFIG.AutoFarmAutoSwitch and waitingForBagReset then
-                    if not CONFIG.AutoFarm and not farmDisabledByLobby then
-                        CONFIG.AutoFarm = true
-                        if autoFarmToggleRef then
-                            autoFarmToggleRef.btn.BackgroundColor3 = Color3.fromRGB(255,50,50)
-                            autoFarmToggleRef.circle.Position = UDim2.new(1,-18,0.5,-8)
-                        end
-                        startZynicFarm()
-                    end
-                    waitingForBagReset = false
-                end
-            end
-        end
     end
 end)
 
-print("✅ ExsutClub V101 FULL загружен! Фарм/Смерть/Профиль/Диаграмма — исправлены.")
+print("✅ ExsutClub V103 FULL загружен! Новый автофарм + автосмерть 40.")
