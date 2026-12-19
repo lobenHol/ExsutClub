@@ -1,12 +1,5 @@
 -- ============================================================
--- ExsutClub | Clean v4.1 — финальная версия без сокращений
--- Оставлено: Таблица лидеров, Флай/Ноклип, Настройки, Меню,
---            Автофарм (логика XenoCoinFarm v3.7), Ползунок скорости,
---            Автосмерть при заполнении мешка (40 монет)
--- Исправлены баги "шмаляния" по сторонам:
---   - убран конфликтующий root.CFrame в UnderMap
---   - Responsiveness снижен с 25 до 10
---   - MaxVelocity обновляется на лету
+-- ExsutClub | Clean v5.0 — полный скрипт без сокращений
 -- ============================================================
 if _G.ExsutClubCleanLoaded then return end
 _G.ExsutClubCleanLoaded = true
@@ -22,11 +15,47 @@ local LP = Players.LocalPlayer
 -- ============================================================
 -- АНТИ-AFK
 -- ============================================================
+local AntiAFKEnabled = true
+
 LP.Idled:Connect(function()
+    if not AntiAFKEnabled then return end
     pcall(function()
         VirtualUser:CaptureController()
         VirtualUser:ClickButton2(Vector2.new())
     end)
+end)
+
+task.spawn(function()
+    while true do
+        task.wait(10)
+        if AntiAFKEnabled then
+            pcall(function()
+                VirtualUser:CaptureController()
+                VirtualUser:ClickButton2(Vector2.new())
+            end)
+            local char = LP.Character
+            if char then
+                local hum = char:FindFirstChildOfClass("Humanoid")
+                if hum then hum.Jump = true end
+            end
+        end
+    end
+end)
+
+task.spawn(function()
+    while true do
+        task.wait(5)
+        if AntiAFKEnabled then
+            local char = LP.Character
+            if char then
+                local root = char:FindFirstChild("HumanoidRootPart")
+                local hum = char:FindFirstChildOfClass("Humanoid")
+                if root and hum and hum.Health > 0 then
+                    root.CFrame = root.CFrame * CFrame.new(0, 0.01, 0)
+                end
+            end
+        end
+    end
 end)
 
 -- ============================================================
@@ -48,6 +77,8 @@ local State = {
     Fly = false,
     AutoDeath = true,
     AutoDeathLimit = 40,
+    AntiMurderer = true,
+    MurdererSafeDist = 30,
 }
 
 -- ============================================================
@@ -68,7 +99,40 @@ local function getGuiParent()
 end
 
 -- ============================================================
--- ПОИСК МОНЕТ (с кэшем)
+-- РОЛИ (Мардер)
+-- ============================================================
+local roleCache = {}
+
+local function detectRole(plr)
+    if roleCache[plr] then return roleCache[plr] end
+    if not plr.Character then return "Innocent" end
+    local attrRole = plr:GetAttribute("Role") or plr.Character:GetAttribute("Role")
+    if attrRole then
+        local roleStr = tostring(attrRole):lower()
+        if roleStr:find("murder") then roleCache[plr] = "Murderer"; return "Murderer" end
+        if roleStr:find("sheriff") then roleCache[plr] = "Sheriff"; return "Sheriff" end
+    end
+    for _, container in ipairs({plr.Character, plr:FindFirstChild("Backpack")}) do
+        if container then
+            for _, t2 in ipairs(container:GetChildren()) do
+                if t2:IsA("Tool") then
+                    local name = t2.Name:lower()
+                    if name:find("knife") then roleCache[plr] = "Murderer"; return "Murderer" end
+                    if name:find("gun") or name:find("revolver") then roleCache[plr] = "Sheriff"; return "Sheriff" end
+                end
+            end
+        end
+    end
+    roleCache[plr] = "Innocent"
+    return "Innocent"
+end
+
+LP.CharacterAdded:Connect(function()
+    roleCache = {}
+end)
+
+-- ============================================================
+-- ПОИСК МОНЕТ
 -- ============================================================
 local coinCache = {}
 local lastCoinScan = -math.huge
@@ -122,15 +186,36 @@ local function countNearbyCoins(pos, radius)
     return count
 end
 
+local function isCoinNearMurderer(coinPos)
+    if not State.AntiMurderer then return false end
+    for _, plr in ipairs(Players:GetPlayers()) do
+        if plr ~= LP and plr.Character then
+            local role = detectRole(plr)
+            if role == "Murderer" then
+                local hrp = plr.Character:FindFirstChild("HumanoidRootPart")
+                if hrp then
+                    local dist = (hrp.Position - coinPos).Magnitude
+                    if dist <= State.MurdererSafeDist then
+                        return true
+                    end
+                end
+            end
+        end
+    end
+    return false
+end
+
 local function findNearestCoin(pos)
     refreshCoinCache()
     local best, bestDist = nil, math.huge
     for _, obj in ipairs(coinCache) do
         if obj and obj.Parent and obj:GetAttribute("CFBusy") ~= true and obj.Transparency < 1 then
-            local d = (obj.Position - pos).Magnitude
-            if d < bestDist then
-                bestDist = d
-                best = obj
+            if not isCoinNearMurderer(obj.Position) then
+                local d = (obj.Position - pos).Magnitude
+                if d < bestDist then
+                    bestDist = d
+                    best = obj
+                end
             end
         end
     end
@@ -138,7 +223,7 @@ local function findNearestCoin(pos)
 end
 
 -- ============================================================
--- ПРОВЕРКА МЕШКОВ
+-- МЕШКИ
 -- ============================================================
 local BAG_NAMES = { "Coin", "Egg", "BeachBall", "Candy", "SnowToken" }
 
@@ -183,7 +268,7 @@ local function isBagFull()
 end
 
 -- ============================================================
--- ДВИЖЕНИЕ (AlignPosition)
+-- ДВИЖЕНИЕ (Normal)
 -- ============================================================
 local function moveTo(targetPos, offsetY)
     local char = LP.Character
@@ -253,6 +338,78 @@ local function moveTo(targetPos, offsetY)
 end
 
 -- ============================================================
+-- ДВИЖЕНИЕ (UnderMap — под картой, головой)
+-- ============================================================
+local function moveUnderMap(targetPos)
+    local char = LP.Character
+    if not char then return false end
+    local root = char:FindFirstChild("HumanoidRootPart")
+    local hum = char:FindFirstChildOfClass("Humanoid")
+    if not root or not hum then return false end
+
+    hum.PlatformStand = true
+
+    -- цель под монетой, чтобы голова касалась монеты
+    local goal = targetPos - Vector3.new(0, State.OffsetY + 3, 0)
+
+    local attach = Instance.new("Attachment")
+    attach.Parent = root
+
+    local align = Instance.new("AlignPosition")
+    align.Attachment0 = attach
+    align.Mode = Enum.PositionAlignmentMode.OneAttachment
+    align.MaxForce = math.huge
+    align.MaxVelocity = State.Speed
+    align.Responsiveness = 10
+    align.Position = goal
+    align.Parent = root
+
+    local arrived = false
+    local start = os.clock()
+
+    local conn
+    conn = RunService.Heartbeat:Connect(function(dt)
+        if not State.Enabled or not State.Farm then
+            conn:Disconnect()
+            return
+        end
+        if not root or not root.Parent then
+            conn:Disconnect()
+            return
+        end
+
+        align.MaxVelocity = State.Speed
+
+        local cur = root.Position
+        local dist = (goal - cur).Magnitude
+
+        if dist <= State.ArriveDist then
+            arrived = true
+            align.Enabled = false
+            conn:Disconnect()
+            return
+        end
+
+        if (align.Position - goal).Magnitude > 1 then
+            align.Position = goal
+        end
+    end)
+
+    while conn.Connected and os.clock() - start < 12 do
+        task.wait(0.05)
+    end
+    if conn.Connected then conn:Disconnect() end
+
+    align:Destroy()
+    attach:Destroy()
+
+    if root.Parent then
+        hum.PlatformStand = false
+    end
+    return arrived
+end
+
+-- ============================================================
 -- СБОР
 -- ============================================================
 local function tryCollect(coin)
@@ -289,7 +446,7 @@ local function autoDeath()
 end
 
 -- ============================================================
--- ЛИДЕРБОРД (локальный, JSON)
+-- ЛИДЕРБОРД
 -- ============================================================
 local leaderboardData = {}
 local totalCoins = 0
@@ -386,8 +543,12 @@ local function mainLoop()
                     coin:SetAttribute("CFBusy", true)
                 end
 
-                local offsetY = (State.Mode == "UnderMap") and State.OffsetY or 0
-                local arrived = moveTo(coin.Position, offsetY)
+                local arrived
+                if State.Mode == "UnderMap" then
+                    arrived = moveUnderMap(coin.Position)
+                else
+                    arrived = moveTo(coin.Position, 0)
+                end
 
                 if arrived and coin and coin.Parent then
                     local collected = tryCollect(coin)
@@ -687,7 +848,13 @@ local function renderLeaderboard()
 end
 renderLeaderboard()
 
-task.spawn(function() while true do task.wait(3600); renderLeaderboard() end end)
+-- Обновление таблицы каждые 10 секунд
+task.spawn(function()
+    while true do
+        task.wait(10)
+        renderLeaderboard()
+    end
+end)
 
 -- ============================================================
 -- UI ХЕЛПЕРЫ
@@ -820,12 +987,21 @@ end
 -- ============================================================
 -- ВКЛАДКА FARM
 -- ============================================================
-createLabel(pageFarm, "— АВТОФАРМ (XenoCoinFarm v3.7) —")
+createLabel(pageFarm, "— АВТОФАРМ —")
 createToggle(pageFarm, "Авто Фарм", State.Farm, function(s)
     State.Farm = s
 end)
 createSlider(pageFarm, "Скорость полёта", 1, 100, State.Speed, function(v)
     State.Speed = v
+end)
+createToggle(pageFarm, "Режим: Под картой", State.Mode == "UnderMap", function(s)
+    State.Mode = s and "UnderMap" or "Normal"
+end)
+createToggle(pageFarm, "Анти-Мардер", State.AntiMurderer, function(s)
+    State.AntiMurderer = s
+end)
+createSlider(pageFarm, "Дистанция от Мардера", 10, 100, State.MurdererSafeDist, function(v)
+    State.MurdererSafeDist = v
 end)
 createToggle(pageFarm, "Автосмерть при мешке", State.AutoDeath, function(s)
     State.AutoDeath = s
@@ -844,11 +1020,11 @@ createToggle(pageLocal, "Noclip", State.Noclip, function(s) State.Noclip = s end
 -- ВКЛАДКА НАСТРОЙКИ
 -- ============================================================
 createToggle(pageSettings, "Анти-АФК", true, function(s)
-    -- анти-афк всегда включён через LP.Idled
+    AntiAFKEnabled = s
 end)
 
 -- ============================================================
 -- ЗАПУСК
 -- ============================================================
 task.spawn(mainLoop)
-print("[ExsutClub] Clean v4.1 loaded. Pages: Leaderboard, Farm, Local Player, Settings.")
+print("[ExsutClub] Clean v5.0 loaded. Pages: Leaderboard, Farm, Local Player, Settings.")
