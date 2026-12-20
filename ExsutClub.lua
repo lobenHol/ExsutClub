@@ -1,5 +1,6 @@
 -- ============================================================
--- ExsutClub | Clean v5.1 — ПОЛНЫЙ, БЕЗ СОКРАЩЕНИЙ
+-- ExsutClub | Clean v5.3 — ПОЛНЫЙ, БЕЗ СОКРАЩЕНИЙ
+-- Фикс: Coin_Spawn + CoinVisual, мешки Container/CoinBagContainerScript
 -- ============================================================
 if _G.ExsutClubCleanLoaded then return end
 _G.ExsutClubCleanLoaded = true
@@ -12,10 +13,10 @@ local HttpService = game:GetService("HttpService")
 local VirtualUser = game:GetService("VirtualUser")
 local LP = Players.LocalPlayer
 
-local DEBUG = false
+local DEBUG = true
 
 -- ============================================================
--- АНТИ-AFK (оптимизировано: реже тики)
+-- АНТИ-AFK
 -- ============================================================
 local AntiAFKEnabled = true
 
@@ -74,7 +75,7 @@ local State = {
     Collected = 0,
     IsLobby = true,
     Busy = false,
-    CoinRadius = 200,
+    CoinRadius = 500,
     CollectPause = 0.2,
     Fly = false,
     AutoDeath = true,
@@ -87,9 +88,7 @@ local State = {
 -- УТИЛИТЫ
 -- ============================================================
 local function log(...)
-    if DEBUG then
-        print("[ExsutClub]", ...)
-    end
+    if DEBUG then print("[ExsutClub]", ...) end
 end
 
 local function getGuiParent()
@@ -101,6 +100,21 @@ local function getGuiParent()
     if ok and cg then return cg end
     return LP:WaitForChild("PlayerGui")
 end
+
+-- ============================================================
+-- СБРОС CFBusy
+-- ============================================================
+task.spawn(function()
+    task.wait(1)
+    local n = 0
+    for _, obj in ipairs(Workspace:GetDescendants()) do
+        if obj:IsA("BasePart") and obj:GetAttribute("CFBusy") then
+            obj:SetAttribute("CFBusy", false)
+            n = n + 1
+        end
+    end
+    if n > 0 then log("Сброшено CFBusy на", n, "объектах") end
+end)
 
 -- ============================================================
 -- РОЛИ
@@ -150,30 +164,55 @@ LP.CharacterAdded:Connect(function()
 end)
 
 -- ============================================================
--- ПОИСК МОНЕТ
+-- ПОИСК МОНЕТ (Coin_Spawn + CoinVisual)
 -- ============================================================
 local coinCache = {}
 local lastCoinScan = -math.huge
 local COIN_SCAN_INTERVAL = 1.0
 
-local function isCoin(obj)
-    if not obj:IsA("BasePart") then return false end
-    local n = obj.Name
-    if n == "Coin_Server" or n == "MainCoin" then return true end
-    local lower = n:lower()
-    if lower == "coin" or lower:match("^coin") then return true end
-    if obj:GetAttribute("Coin") then return true end
-    return false
+local function isCoinName(name)
+    local lower = name:lower()
+    return lower == "coin_server"
+        or lower == "maincoin"
+        or lower == "coin_spawn"
+        or lower == "coin"
+        or lower:match("^coin")
+        or lower:find("coin")
 end
 
-local function scanForCoins(container)
+local function getCoinTarget(obj)
+    -- Возвращает BasePart-цель для полёта (CoinVisual если есть, иначе сам объект)
+    if not obj:IsA("BasePart") then return nil end
+    if not isCoinName(obj.Name) then return nil end
+
+    if obj:GetAttribute("CFBusy") then return nil end
+
+    -- Если есть CoinVisual — это визуал монеты, берём его
+    local visual = obj:FindFirstChild("CoinVisual")
+    if visual and visual:IsA("BasePart") then
+        if visual.Transparency < 1 then
+            return visual
+        end
+        return nil
+    end
+
+    -- Иначе сам объект (если видим)
+    if obj.Transparency < 1 then
+        return obj
+    end
+    return nil
+end
+
+local function scanForCoins(container, depth)
+    if depth > 12 then return end
     for _, child in ipairs(container:GetChildren()) do
         if child:IsA("BasePart") then
-            if isCoin(child) and child:GetAttribute("CFBusy") ~= true and child.Transparency < 1 then
-                table.insert(coinCache, child)
+            local target = getCoinTarget(child)
+            if target then
+                table.insert(coinCache, target)
             end
         elseif child:IsA("Model") or child:IsA("Folder") then
-            scanForCoins(child)
+            scanForCoins(child, depth + 1)
         end
     end
 end
@@ -183,7 +222,7 @@ local function refreshCoinCache()
     if now - lastCoinScan < COIN_SCAN_INTERVAL then return end
     lastCoinScan = now
     coinCache = {}
-    scanForCoins(Workspace)
+    scanForCoins(Workspace, 0)
 end
 
 local function hasNearbyCoin(pos, radius)
@@ -243,7 +282,7 @@ local function findNearestCoin(pos)
 end
 
 -- ============================================================
--- МЕШКИ
+-- МЕШКИ (Container + CoinBagContainerScript)
 -- ============================================================
 local BAG_NAMES = { "Coin", "Egg", "BeachBall", "Candy", "SnowToken" }
 local BAG_SET = {}
@@ -256,18 +295,25 @@ local function getBagCoinCount()
     if not mainGui then return 0 end
     local gameGui = mainGui:FindFirstChild("Game")
     local coinBags = gameGui and gameGui:FindFirstChild("CoinBags")
-    local container = coinBags and coinBags:FindFirstChild("Container")
-    if not container then return 0 end
+    if not coinBags then return 0 end
+
+    local containers = {}
+    local c1 = coinBags:FindFirstChild("Container")
+    if c1 then table.insert(containers, c1) end
+    local c2 = coinBags:FindFirstChild("CoinBagContainerScript")
+    if c2 then table.insert(containers, c2) end
 
     local maxCount = 0
-    for _, bag in ipairs(container:GetChildren()) do
-        if BAG_SET[bag.Name] then
-            local currencyFrame = bag:FindFirstChild("CurrencyFrame")
-            local icon = currencyFrame and currencyFrame:FindFirstChild("Icon")
-            local coinsLabel = icon and icon:FindFirstChild("Coins")
-            if coinsLabel and coinsLabel:IsA("TextLabel") then
-                local n = tonumber(coinsLabel.Text)
-                if n and n > maxCount then maxCount = n end
+    for _, container in ipairs(containers) do
+        for _, bag in ipairs(container:GetChildren()) do
+            if BAG_SET[bag.Name] then
+                local currencyFrame = bag:FindFirstChild("CurrencyFrame")
+                local icon = currencyFrame and currencyFrame:FindFirstChild("Icon")
+                local coinsLabel = icon and icon:FindFirstChild("Coins")
+                if coinsLabel and coinsLabel:IsA("TextLabel") then
+                    local n = tonumber(coinsLabel.Text)
+                    if n and n > maxCount then maxCount = n end
+                end
             end
         end
     end
@@ -444,9 +490,13 @@ local function tryCollect(coin)
     if not coin or not coin.Parent then return true end
     if coin.Transparency >= 1 then return true end
 
+    local visual = coin:FindFirstChild("CoinVisual")
+    if visual and visual:IsA("BasePart") and visual.Transparency >= 1 then return true end
+
     task.wait(0.1)
     if not coin or not coin.Parent then return true end
     if coin.Transparency >= 1 then return true end
+    if visual and visual:IsA("BasePart") and visual.Transparency >= 1 then return true end
 
     return false
 end
@@ -538,10 +588,15 @@ local function mainLoop()
             State.IsLobby = true
         end
 
-        if DEBUG and tick() - lastDebug > 5 then
+        if DEBUG and tick() - lastDebug > 3 then
             lastDebug = tick()
             local pos = root and root.Position or Vector3.new(0, 0, 0)
-            log("Монет в кэше:", #coinCache, "| Рядом:", countNearbyCoins(pos, State.CoinRadius), "| Лобби:", State.IsLobby, "| Farm:", State.Farm, "| Busy:", State.Busy, "| Мешок:", getBagCoinCountCached() .. "/" .. State.AutoDeathLimit)
+            log("Кэш монет:", #coinCache,
+                "| Рядом:", countNearbyCoins(pos, State.CoinRadius),
+                "| Лобби:", State.IsLobby,
+                "| Farm:", State.Farm,
+                "| Busy:", State.Busy,
+                "| Мешок:", getBagCoinCountCached() .. "/" .. State.AutoDeathLimit)
         end
 
         if State.AutoDeath and hum and hum.Health > 0 and isBagFull() then
@@ -549,7 +604,7 @@ local function mainLoop()
             task.wait(0.5)
         end
 
-        if not State.Farm or State.IsLobby or State.Busy then
+        if not State.Farm or State.Busy then
             task.wait(0.35)
         elseif not root then
             task.wait(0.35)
@@ -559,7 +614,11 @@ local function mainLoop()
                 task.wait(0.4)
             else
                 State.Busy = true
-                if coin and coin.Parent then
+                -- ставим CFBusy на Coin_Spawn (родителя), если это CoinVisual
+                local parentCoin = coin.Parent
+                if parentCoin and parentCoin:IsA("BasePart") and isCoinName(parentCoin.Name) then
+                    parentCoin:SetAttribute("CFBusy", true)
+                elseif coin:IsA("BasePart") then
                     coin:SetAttribute("CFBusy", true)
                 end
 
@@ -581,7 +640,9 @@ local function mainLoop()
                     end
                 end
 
-                if coin and coin.Parent then
+                if parentCoin and parentCoin:IsA("BasePart") and isCoinName(parentCoin.Name) then
+                    parentCoin:SetAttribute("CFBusy", false)
+                elseif coin and coin:IsA("BasePart") and coin.Parent then
                     coin:SetAttribute("CFBusy", false)
                 end
                 State.Busy = false
@@ -770,14 +831,18 @@ local function createTab(name, icon, pageName)
     btn.TextXAlignment = Enum.TextXAlignment.Left
     btn.ZIndex = 6
     btn.Parent = sidebar
+    btn:SetAttribute("PageName", pageName)
     Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 8)
     Instance.new("UIPadding", btn).PaddingLeft = UDim.new(0, 10)
     btn.MouseButton1Click:Connect(function()
         currentPage = pageName
         for _, v in ipairs(sidebar:GetChildren()) do
             if v:IsA("TextButton") then
-                if v.Text:find(pageName) then v.BackgroundColor3 = Color3.fromRGB(60, 25, 35)
-                else v.BackgroundColor3 = Color3.fromRGB(30, 20, 26) end
+                if v:GetAttribute("PageName") == pageName then
+                    v.BackgroundColor3 = Color3.fromRGB(60, 25, 35)
+                else
+                    v.BackgroundColor3 = Color3.fromRGB(30, 20, 26)
+                end
             end
         end
         for pName, pFrame in pairs(pages) do pFrame.Visible = (pName == pageName) end
@@ -1067,4 +1132,4 @@ createToggle(pageSettings, "Анти-АФК", true, function(s) AntiAFKEnabled =
 -- ЗАПУСК
 -- ============================================================
 task.spawn(mainLoop)
-print("[ExsutClub] Clean v5.1 (optimized) loaded.")
+print("[ExsutClub] Clean v5.3 (Coin_Spawn fix) loaded.")
