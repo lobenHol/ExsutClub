@@ -1,7 +1,7 @@
 -- ============================================================
--- ExsutClub | Clean v6.1 — полный, без сокращений
--- Без таблицы лидеров, + поиск серверов (0/1/2/3),
--- оптимизировано для слабых устройств
+-- ExsutClub | Clean v6.2 — ПОЛНЫЙ, БЕЗ СОКРАЩЕНИЙ
+-- Исправлено: телепорт 772, UnderMap (голова), анти-флинг,
+-- поиск серверов 0/1/2/3, оптимизация для слабых устройств
 -- ============================================================
 if _G.ExsutClubCleanLoaded then return end
 _G.ExsutClubCleanLoaded = true
@@ -24,6 +24,30 @@ end
 local function logAlways(...)
     print("[ExsutClub]", ...)
 end
+
+-- ============================================================
+-- СОСТОЯНИЕ (объявлено ДО анти-АФК, чтобы анти-АФК видел State.Busy)
+-- ============================================================
+local State = {
+    Speed = 60,
+    OffsetY = 2.0,
+    ArriveDist = 1.5,
+    Mode = "Normal",         -- "Normal" | "UnderMap"
+    Noclip = true,
+    Farm = true,
+    Enabled = true,
+    Collected = 0,
+    IsLobby = true,
+    Busy = false,
+    CoinRadius = 200,
+    CollectPause = 0.2,
+    Fly = false,
+    AutoDeath = true,
+    AutoDeathLimit = 40,
+    AntiMurderer = true,
+    MurdererSafeDist = 30,
+    AntiFling = true,        -- анти-флинг
+}
 
 -- ============================================================
 -- АНТИ-AFK
@@ -72,29 +96,6 @@ task.spawn(function()
 end)
 
 -- ============================================================
--- СОСТОЯНИЕ
--- ============================================================
-local State = {
-    Speed = 60,
-    OffsetY = 2.0,
-    ArriveDist = 1.5,
-    Mode = "Normal",         -- "Normal" | "UnderMap"
-    Noclip = true,
-    Farm = true,
-    Enabled = true,
-    Collected = 0,
-    IsLobby = true,
-    Busy = false,
-    CoinRadius = 200,
-    CollectPause = 0.2,
-    Fly = false,
-    AutoDeath = true,
-    AutoDeathLimit = 40,
-    AntiMurderer = true,
-    MurdererSafeDist = 30,
-}
-
--- ============================================================
 -- УТИЛИТЫ UI
 -- ============================================================
 local function getGuiParent()
@@ -106,6 +107,23 @@ local function getGuiParent()
     if ok and cg then return cg end
     return LP:WaitForChild("PlayerGui")
 end
+
+-- ============================================================
+-- АНТИ-ФЛИНГ (гасит скорость/отбрасывание, не мешает AlignPosition)
+-- ============================================================
+RunService.Heartbeat:Connect(function()
+    if not State.AntiFling then return end
+    if not State.Enabled then return end
+    if State.Busy then return end  -- во время полёта не трогаем
+    local char = LP.Character
+    if not char then return end
+    local root = char:FindFirstChild("HumanoidRootPart")
+    if not root then return end
+    local vel = root.AssemblyLinearVelocity
+    if vel.Magnitude > State.Speed * 1.5 then
+        root.AssemblyLinearVelocity = Vector3.new(0, 0, 0)
+    end
+end)
 
 -- ============================================================
 -- РОЛИ (кэш 2 сек)
@@ -374,7 +392,8 @@ local function moveTo(targetPos, offsetY)
 end
 
 -- ============================================================
--- ДВИЖЕНИЕ (UnderMap)
+-- ДВИЖЕНИЕ (UnderMap — ИСПРАВЛЕНО: голова касается монеты СВЕРХУ)
+-- Цель ставим так, чтобы голова была в монете: root.Position = coin - (0, 2.5, 0)
 -- ============================================================
 local function moveUnderMap(targetPos)
     local char = LP.Character
@@ -385,7 +404,8 @@ local function moveUnderMap(targetPos)
 
     hum.PlatformStand = true
 
-    local goal = targetPos - Vector3.new(0, State.OffsetY + 3, 0)
+    -- Root внизу, голова выше на ~2.5 -> ставим root на coin - 2.5, чтобы голова касалась монеты
+    local goal = targetPos - Vector3.new(0, 2.5, 0)
 
     local attach = Instance.new("Attachment")
     attach.Parent = root
@@ -447,7 +467,7 @@ local function moveUnderMap(targetPos)
 end
 
 -- ============================================================
--- СБОР
+-- СБОР (усиленный: проверяем CoinVisual и повторно)
 -- ============================================================
 local function tryCollect(coin)
     if not coin or not coin.Parent then return false end
@@ -457,9 +477,14 @@ local function tryCollect(coin)
     if not coin or not coin.Parent then return true end
     if coin.Transparency >= 1 then return true end
 
+    -- проверяем CoinVisual (MeshPart), он может исчезнуть раньше
+    local visual = coin:FindFirstChild("CoinVisual")
+    if visual and visual:IsA("BasePart") and visual.Transparency >= 1 then return true end
+
     task.wait(0.1)
     if not coin or not coin.Parent then return true end
     if coin.Transparency >= 1 then return true end
+    if visual and visual:IsA("BasePart") and visual.Transparency >= 1 then return true end
 
     return false
 end
@@ -530,7 +555,16 @@ local function mainLoop()
                             State.Collected = State.Collected + 1
                             log("Собрано:", State.Collected)
                         else
-                            log("Не собралось")
+                            -- повторная попытка для UnderMap: дожать головой
+                            if State.Mode == "UnderMap" then
+                                task.wait(0.1)
+                                if coin and coin.Parent then
+                                    collected = tryCollect(coin)
+                                end
+                            end
+                            if not collected then
+                                log("Не собралось")
+                            end
                         end
                     end
 
@@ -604,57 +638,92 @@ RunService.Stepped:Connect(function()
 end)
 
 -- ============================================================
--- ПОИСК СЕРВЕРА ПО ИГРОКАМ
+-- ПОИСК СЕРВЕРА (ИСПРАВЛЕНО: 772, 0 игроков, retry)
 -- ============================================================
-local function findServerByPlayers(maxPlayers)
+local function fetchServers()
     local placeId = game.PlaceId
+    -- Public список
     local url = string.format(
         "https://games.roblox.com/v1/games/%d/servers/Public?limit=100&sortOrder=Asc",
         placeId
     )
-    local ok, raw = pcall(function()
-        return game:HttpGet(url)
-    end)
-    if not ok or not raw then
-        logAlways("Не удалось получить список серверов")
-        return nil
-    end
-    local ok2, data = pcall(function()
-        return HttpService:JSONDecode(raw)
-    end)
-    if not ok2 or type(data) ~= "table" or not data.data then
-        logAlways("Не удалось распарсить список серверов")
-        return nil
-    end
-    local candidates = {}
+    local ok, raw = pcall(function() return game:HttpGet(url) end)
+    if not ok or not raw then return {} end
+    local ok2, data = pcall(function() return HttpService:JSONDecode(raw) end)
+    if not ok2 or type(data) ~= "table" or not data.data then return {} end
+
+    local list = {}
     for _, srv in ipairs(data.data) do
-        if srv.playing ~= nil and srv.playing <= maxPlayers and srv.id and srv.id ~= game.JobId then
-            table.insert(candidates, srv)
+        if srv.id and srv.id ~= game.JobId then
+            local playing = srv.playing or 0
+            local maxPlayers = srv.maxPlayers or 0
+            if maxPlayers == 0 or playing < maxPlayers then
+                table.insert(list, {id = srv.id, playing = playing, maxPlayers = maxPlayers})
+            end
         end
     end
-    if #candidates == 0 then
-        logAlways("Серверов с игроками <= " .. tostring(maxPlayers) .. " не найдено")
+    return list
+end
+
+local function findServerByPlayers(maxPlayers)
+    local list = fetchServers()
+    if #list == 0 then
+        logAlways("Список серверов пуст")
         return nil
     end
-    local chosen = candidates[math.random(1, #candidates)]
-    logAlways("Найден сервер: " .. tostring(chosen.id) .. " | Игроков: " .. tostring(chosen.playing))
-    return chosen.id
+
+    -- 1) точное совпадение playing == maxPlayers (0/1/2/3)
+    local exact = {}
+    for _, srv in ipairs(list) do
+        if srv.playing == maxPlayers then
+            table.insert(exact, srv)
+        end
+    end
+    if #exact > 0 then
+        local chosen = exact[math.random(1, #exact)]
+        logAlways("Найден сервер (exact " .. maxPlayers .. "): " .. tostring(chosen.id) .. " | " .. chosen.playing .. "/" .. chosen.maxPlayers)
+        return chosen.id
+    end
+
+    -- 2) если точного нет — ближайший по количеству
+    local best, bestDiff = nil, math.huge
+    for _, srv in ipairs(list) do
+        local diff = math.abs(srv.playing - maxPlayers)
+        if diff < bestDiff then
+            bestDiff = diff
+            best = srv
+        end
+    end
+    if best then
+        logAlways("Найден сервер (ближайший " .. maxPlayers .. "): " .. tostring(best.id) .. " | " .. best.playing .. "/" .. best.maxPlayers)
+        return best.id
+    end
+    return nil
 end
 
 local function teleportByPlayers(maxPlayers)
-    local jobId = findServerByPlayers(maxPlayers)
-    if not jobId then
-        return false
+    for attempt = 1, 6 do
+        local jobId = findServerByPlayers(maxPlayers)
+        if not jobId then
+            return false
+        end
+
+        local options = Instance.new("TeleportOptions")
+        options.ServerInstanceId = jobId
+
+        local ok, err = pcall(function()
+            TeleportService:TeleportAsync(game.PlaceId, {LP}, options)
+        end)
+
+        if ok then
+            logAlways("Телепорт на сервер " .. tostring(jobId) .. " (попытка " .. attempt .. ")")
+            return true
+        end
+
+        logAlways("Ошибка телепорта (попытка " .. attempt .. "): " .. tostring(err))
+        task.wait(1)
     end
-    local ok, err = pcall(function()
-        TeleportService:TeleportToPlaceInstance(game.PlaceId, jobId, LP)
-    end)
-    if not ok then
-        logAlways("Ошибка телепорта: " .. tostring(err))
-        return false
-    end
-    logAlways("Телепорт на сервер " .. tostring(jobId))
-    return true
+    return false
 end
 
 -- ============================================================
@@ -1019,9 +1088,10 @@ createServerButton(pageServers, "🔍 Сервер с 3 игроками", 3)
 -- ВКЛАДКА НАСТРОЙКИ
 -- ============================================================
 createToggle(pageSettings, "Анти-АФК", true, function(s) AntiAFKEnabled = s end)
+createToggle(pageSettings, "Анти-Флинг", State.AntiFling, function(s) State.AntiFling = s end)
 
 -- ============================================================
 -- ЗАПУСК
 -- ============================================================
 task.spawn(mainLoop)
-print("[ExsutClub] Clean v6.1 loaded. Pages: Farm, Local Player, Servers, Settings.")
+print("[ExsutClub] Clean v6.2 loaded. Pages: Farm, Local Player, Servers, Settings.")
