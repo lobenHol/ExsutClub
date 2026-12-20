@@ -1,5 +1,7 @@
 -- ============================================================
--- ExsutClub | Clean v5.0 — полный скрипт без сокращений
+-- ExsutClub | Clean v6.1 — полный, без сокращений
+-- Без таблицы лидеров, + поиск серверов (0/1/2/3),
+-- оптимизировано для слабых устройств
 -- ============================================================
 if _G.ExsutClubCleanLoaded then return end
 _G.ExsutClubCleanLoaded = true
@@ -10,7 +12,18 @@ local Workspace = game:GetService("Workspace")
 local UIS = game:GetService("UserInputService")
 local HttpService = game:GetService("HttpService")
 local VirtualUser = game:GetService("VirtualUser")
+local TeleportService = game:GetService("TeleportService")
 local LP = Players.LocalPlayer
+
+local DEBUG = false
+
+local function log(...)
+    if DEBUG then print("[ExsutClub]", ...) end
+end
+
+local function logAlways(...)
+    print("[ExsutClub]", ...)
+end
 
 -- ============================================================
 -- АНТИ-AFK
@@ -27,7 +40,7 @@ end)
 
 task.spawn(function()
     while true do
-        task.wait(10)
+        task.wait(15)
         if AntiAFKEnabled then
             pcall(function()
                 VirtualUser:CaptureController()
@@ -44,8 +57,8 @@ end)
 
 task.spawn(function()
     while true do
-        task.wait(5)
-        if AntiAFKEnabled then
+        task.wait(8)
+        if AntiAFKEnabled and not State.Busy then
             local char = LP.Character
             if char then
                 local root = char:FindFirstChild("HumanoidRootPart")
@@ -82,12 +95,8 @@ local State = {
 }
 
 -- ============================================================
--- УТИЛИТЫ
+-- УТИЛИТЫ UI
 -- ============================================================
-local function log(...)
-    print("[ExsutClub]", ...)
-end
-
 local function getGuiParent()
     if gethui then
         local ok, h = pcall(gethui)
@@ -99,9 +108,11 @@ local function getGuiParent()
 end
 
 -- ============================================================
--- РОЛИ (Мардер)
+-- РОЛИ (кэш 2 сек)
 -- ============================================================
 local roleCache = {}
+local lastRoleScan = -math.huge
+local ROLE_SCAN_INTERVAL = 2
 
 local function detectRole(plr)
     if roleCache[plr] then return roleCache[plr] end
@@ -127,26 +138,50 @@ local function detectRole(plr)
     return "Innocent"
 end
 
+local function refreshRoles()
+    local now = tick()
+    if now - lastRoleScan < ROLE_SCAN_INTERVAL then return end
+    lastRoleScan = now
+    for _, plr in ipairs(Players:GetPlayers()) do
+        if plr ~= LP and plr.Character then
+            roleCache[plr] = nil
+            detectRole(plr)
+        end
+    end
+end
+
 LP.CharacterAdded:Connect(function()
     roleCache = {}
 end)
 
 -- ============================================================
--- ПОИСК МОНЕТ
+-- МОНЕТЫ (кэш 1 сек, рекурсия с ограничением глубины)
 -- ============================================================
 local coinCache = {}
 local lastCoinScan = -math.huge
-local COIN_SCAN_INTERVAL = 0.5
+local COIN_SCAN_INTERVAL = 1.0
 
 local function isCoin(obj)
     if not obj:IsA("BasePart") then return false end
     local n = obj.Name
     if n == "Coin_Server" or n == "MainCoin" then return true end
     local lower = n:lower()
-    if lower == "coin" then return true end
-    if lower:match("^coin") then return true end
+    if lower == "coin" or lower:match("^coin") then return true end
     if obj:GetAttribute("Coin") then return true end
     return false
+end
+
+local function scanForCoins(container, depth)
+    if depth > 6 then return end
+    for _, child in ipairs(container:GetChildren()) do
+        if child:IsA("BasePart") then
+            if isCoin(child) and child:GetAttribute("CFBusy") ~= true and child.Transparency < 1 then
+                table.insert(coinCache, child)
+            end
+        elseif child:IsA("Model") or child:IsA("Folder") then
+            scanForCoins(child, depth + 1)
+        end
+    end
 end
 
 local function refreshCoinCache()
@@ -154,20 +189,14 @@ local function refreshCoinCache()
     if now - lastCoinScan < COIN_SCAN_INTERVAL then return end
     lastCoinScan = now
     coinCache = {}
-    for _, obj in ipairs(Workspace:GetDescendants()) do
-        if isCoin(obj) and obj:GetAttribute("CFBusy") ~= true and obj.Transparency < 1 then
-            table.insert(coinCache, obj)
-        end
-    end
+    scanForCoins(Workspace, 0)
 end
 
 local function hasNearbyCoin(pos, radius)
     refreshCoinCache()
     for _, obj in ipairs(coinCache) do
-        if obj and obj.Parent and obj:GetAttribute("CFBusy") ~= true and obj.Transparency < 1 then
-            if (obj.Position - pos).Magnitude <= radius then
-                return true
-            end
+        if obj and obj.Parent and (obj.Position - pos).Magnitude <= radius then
+            return true
         end
     end
     return false
@@ -177,40 +206,44 @@ local function countNearbyCoins(pos, radius)
     refreshCoinCache()
     local count = 0
     for _, obj in ipairs(coinCache) do
-        if obj and obj.Parent and obj:GetAttribute("CFBusy") ~= true and obj.Transparency < 1 then
-            if (obj.Position - pos).Magnitude <= radius then
-                count = count + 1
-            end
+        if obj and obj.Parent and (obj.Position - pos).Magnitude <= radius then
+            count = count + 1
         end
     end
     return count
 end
 
-local function isCoinNearMurderer(coinPos)
-    if not State.AntiMurderer then return false end
+local function getMurdererPositions()
+    local list = {}
+    if not State.AntiMurderer then return list end
+    refreshRoles()
     for _, plr in ipairs(Players:GetPlayers()) do
-        if plr ~= LP and plr.Character then
-            local role = detectRole(plr)
-            if role == "Murderer" then
-                local hrp = plr.Character:FindFirstChild("HumanoidRootPart")
-                if hrp then
-                    local dist = (hrp.Position - coinPos).Magnitude
-                    if dist <= State.MurdererSafeDist then
-                        return true
-                    end
-                end
+        if plr ~= LP and plr.Character and detectRole(plr) == "Murderer" then
+            local hrp = plr.Character:FindFirstChild("HumanoidRootPart")
+            if hrp then
+                table.insert(list, hrp.Position)
             end
         end
     end
-    return false
+    return list
 end
 
 local function findNearestCoin(pos)
     refreshCoinCache()
+    local murdererPositions = getMurdererPositions()
     local best, bestDist = nil, math.huge
     for _, obj in ipairs(coinCache) do
-        if obj and obj.Parent and obj:GetAttribute("CFBusy") ~= true and obj.Transparency < 1 then
-            if not isCoinNearMurderer(obj.Position) then
+        if obj and obj.Parent then
+            local safe = true
+            if #murdererPositions > 0 then
+                for _, mpos in ipairs(murdererPositions) do
+                    if (mpos - obj.Position).Magnitude <= State.MurdererSafeDist then
+                        safe = false
+                        break
+                    end
+                end
+            end
+            if safe then
                 local d = (obj.Position - pos).Magnitude
                 if d < bestDist then
                     bestDist = d
@@ -223,9 +256,11 @@ local function findNearestCoin(pos)
 end
 
 -- ============================================================
--- МЕШКИ
+-- МЕШКИ (кэш 1 сек)
 -- ============================================================
 local BAG_NAMES = { "Coin", "Egg", "BeachBall", "Candy", "SnowToken" }
+local BAG_SET = {}
+for _, n in ipairs(BAG_NAMES) do BAG_SET[n] = true end
 
 local function getBagCoinCount()
     local pgui = LP:FindFirstChild("PlayerGui")
@@ -238,9 +273,8 @@ local function getBagCoinCount()
     if not container then return 0 end
 
     local maxCount = 0
-    for _, bagName in ipairs(BAG_NAMES) do
-        local bag = container:FindFirstChild(bagName)
-        if bag then
+    for _, bag in ipairs(container:GetChildren()) do
+        if BAG_SET[bag.Name] then
             local currencyFrame = bag:FindFirstChild("CurrencyFrame")
             local icon = currencyFrame and currencyFrame:FindFirstChild("Icon")
             local coinsLabel = icon and icon:FindFirstChild("Coins")
@@ -257,7 +291,7 @@ local lastBagCheck = 0
 local cachedBagCount = 0
 local function getBagCoinCountCached()
     local now = tick()
-    if now - lastBagCheck < 0.3 then return cachedBagCount end
+    if now - lastBagCheck < 1.0 then return cachedBagCount end
     lastBagCheck = now
     cachedBagCount = getBagCoinCount()
     return cachedBagCount
@@ -293,9 +327,10 @@ local function moveTo(targetPos, offsetY)
 
     local arrived = false
     local start = os.clock()
+    local lastSpeed = State.Speed
 
     local conn
-    conn = RunService.Heartbeat:Connect(function(dt)
+    conn = RunService.Heartbeat:Connect(function()
         if not State.Enabled or not State.Farm then
             conn:Disconnect()
             return
@@ -305,13 +340,14 @@ local function moveTo(targetPos, offsetY)
             return
         end
 
-        align.MaxVelocity = State.Speed
+        if State.Speed ~= lastSpeed then
+            lastSpeed = State.Speed
+            align.MaxVelocity = lastSpeed
+        end
 
         local cur = root.Position
         local goal = targetPos - Vector3.new(0, offsetY, 0)
-        local dist = (goal - cur).Magnitude
-
-        if dist <= State.ArriveDist then
+        if (goal - cur).Magnitude <= State.ArriveDist then
             arrived = true
             align.Enabled = false
             conn:Disconnect()
@@ -331,14 +367,14 @@ local function moveTo(targetPos, offsetY)
     align:Destroy()
     attach:Destroy()
 
-    if root.Parent then
+    if hum then
         hum.PlatformStand = false
     end
     return arrived
 end
 
 -- ============================================================
--- ДВИЖЕНИЕ (UnderMap — под картой, головой)
+-- ДВИЖЕНИЕ (UnderMap)
 -- ============================================================
 local function moveUnderMap(targetPos)
     local char = LP.Character
@@ -349,7 +385,6 @@ local function moveUnderMap(targetPos)
 
     hum.PlatformStand = true
 
-    -- цель под монетой, чтобы голова касалась монеты
     local goal = targetPos - Vector3.new(0, State.OffsetY + 3, 0)
 
     local attach = Instance.new("Attachment")
@@ -366,9 +401,10 @@ local function moveUnderMap(targetPos)
 
     local arrived = false
     local start = os.clock()
+    local lastSpeed = State.Speed
 
     local conn
-    conn = RunService.Heartbeat:Connect(function(dt)
+    conn = RunService.Heartbeat:Connect(function()
         if not State.Enabled or not State.Farm then
             conn:Disconnect()
             return
@@ -378,12 +414,13 @@ local function moveUnderMap(targetPos)
             return
         end
 
-        align.MaxVelocity = State.Speed
+        if State.Speed ~= lastSpeed then
+            lastSpeed = State.Speed
+            align.MaxVelocity = lastSpeed
+        end
 
         local cur = root.Position
-        local dist = (goal - cur).Magnitude
-
-        if dist <= State.ArriveDist then
+        if (goal - cur).Magnitude <= State.ArriveDist then
             arrived = true
             align.Enabled = false
             conn:Disconnect()
@@ -403,7 +440,7 @@ local function moveUnderMap(targetPos)
     align:Destroy()
     attach:Destroy()
 
-    if root.Parent then
+    if hum then
         hum.PlatformStand = false
     end
     return arrived
@@ -446,127 +483,69 @@ local function autoDeath()
 end
 
 -- ============================================================
--- ЛИДЕРБОРД
--- ============================================================
-local leaderboardData = {}
-local totalCoins = 0
-local dailyCoins = {}
-
-local function loadLeaderboard()
-    local ok, data = pcall(function()
-        if readfile then
-            local raw = readfile("ExsutClub_Leaderboard.json")
-            if raw and raw ~= "" then return HttpService:JSONDecode(raw) end
-        end
-        return nil
-    end)
-    if ok and type(data) == "table" then leaderboardData = data else leaderboardData = {} end
-    if type(leaderboardData.totalCoins) == "number" then totalCoins = leaderboardData.totalCoins else totalCoins = 0 end
-    if type(leaderboardData.dailyCoins) == "table" then dailyCoins = leaderboardData.dailyCoins else dailyCoins = {} end
-end
-
-local function saveLeaderboard()
-    pcall(function()
-        if writefile then
-            leaderboardData.totalCoins = totalCoins
-            leaderboardData.dailyCoins = dailyCoins
-            writefile("ExsutClub_Leaderboard.json", HttpService:JSONEncode(leaderboardData))
-        end
-    end)
-end
-
-local function updateLeaderboardEntry(name, coins)
-    if not leaderboardData[name] or type(leaderboardData[name]) ~= "number" then leaderboardData[name] = 0 end
-    leaderboardData[name] = leaderboardData[name] + coins
-    totalCoins = totalCoins + coins
-    local day = os.date("%Y-%m-%d")
-    dailyCoins[day] = (dailyCoins[day] or 0) + coins
-    saveLeaderboard()
-end
-
-loadLeaderboard()
-
-local function getTop10()
-    local arr = {}
-    for name, coins in pairs(leaderboardData) do
-        if type(coins) == "number" then table.insert(arr, {Name = name, Coins = coins}) end
-    end
-    table.sort(arr, function(a, b) return a.Coins > b.Coins end)
-    local top = {}
-    for i = 1, math.min(10, #arr) do top[i] = arr[i] end
-    return top
-end
-
--- ============================================================
 -- ОСНОВНОЙ ЦИКЛ
 -- ============================================================
-local lastDebug = 0
-
 local function mainLoop()
     while State.Enabled and LP.Parent do
-        local char = LP.Character
-        local root = char and char:FindFirstChild("HumanoidRootPart")
-        local hum = char and char:FindFirstChildOfClass("Humanoid")
+        local ok, err = pcall(function()
+            local char = LP.Character
+            local root = char and char:FindFirstChild("HumanoidRootPart")
+            local hum = char and char:FindFirstChildOfClass("Humanoid")
 
-        if root and hum and hum.Health > 0 then
-            State.IsLobby = not hasNearbyCoin(root.Position, State.CoinRadius)
-        else
-            State.IsLobby = true
-        end
-
-        if tick() - lastDebug > 2 then
-            lastDebug = tick()
-            local totalCoinsCount = 0
-            for _, obj in ipairs(Workspace:GetDescendants()) do
-                if isCoin(obj) then totalCoinsCount = totalCoinsCount + 1 end
-            end
-            local pos = root and root.Position or Vector3.new(0, 0, 0)
-            log("Всего монет:", totalCoinsCount, "| Рядом:", countNearbyCoins(pos, State.CoinRadius), "| Лобби:", State.IsLobby, "| Farm:", State.Farm, "| Busy:", State.Busy, "| Мешок:", getBagCoinCountCached() .. "/" .. State.AutoDeathLimit)
-        end
-
-        if State.AutoDeath and hum and hum.Health > 0 and isBagFull() then
-            autoDeath()
-            task.wait(0.5)
-        end
-
-        if not State.Farm or State.IsLobby or State.Busy then
-            task.wait(0.25)
-        elseif not root then
-            task.wait(0.25)
-        else
-            local coin = findNearestCoin(root.Position)
-            if not coin then
-                task.wait(0.3)
+            if root and hum and hum.Health > 0 then
+                State.IsLobby = not hasNearbyCoin(root.Position, State.CoinRadius)
             else
-                State.Busy = true
-                if coin and coin.Parent then
-                    coin:SetAttribute("CFBusy", true)
-                end
-
-                local arrived
-                if State.Mode == "UnderMap" then
-                    arrived = moveUnderMap(coin.Position)
-                else
-                    arrived = moveTo(coin.Position, 0)
-                end
-
-                if arrived and coin and coin.Parent then
-                    local collected = tryCollect(coin)
-                    if collected then
-                        State.Collected = State.Collected + 1
-                        log("Собрано:", State.Collected)
-                        updateLeaderboardEntry(LP.Name, 1)
-                    else
-                        log("Не собралось")
-                    end
-                end
-
-                if coin and coin.Parent then
-                    coin:SetAttribute("CFBusy", false)
-                end
-                State.Busy = false
-                task.wait(0.05)
+                State.IsLobby = true
             end
+
+            if State.AutoDeath and hum and hum.Health > 0 and isBagFull() then
+                autoDeath()
+                task.wait(0.5)
+            end
+
+            if not State.Farm or State.IsLobby or State.Busy then
+                task.wait(0.35)
+            elseif not root then
+                task.wait(0.35)
+            else
+                local coin = findNearestCoin(root.Position)
+                if not coin then
+                    task.wait(0.4)
+                else
+                    State.Busy = true
+                    if coin and coin.Parent then
+                        coin:SetAttribute("CFBusy", true)
+                    end
+
+                    local arrived
+                    if State.Mode == "UnderMap" then
+                        arrived = moveUnderMap(coin.Position)
+                    else
+                        arrived = moveTo(coin.Position, 0)
+                    end
+
+                    if arrived and coin and coin.Parent then
+                        local collected = tryCollect(coin)
+                        if collected then
+                            State.Collected = State.Collected + 1
+                            log("Собрано:", State.Collected)
+                        else
+                            log("Не собралось")
+                        end
+                    end
+
+                    if coin and coin.Parent then
+                        coin:SetAttribute("CFBusy", false)
+                    end
+                    State.Busy = false
+                    task.wait(0.05)
+                end
+            end
+        end)
+        if not ok then
+            log("mainLoop error:", err)
+            State.Busy = false
+            task.wait(0.5)
         end
     end
     State.Busy = false
@@ -575,15 +554,40 @@ end
 -- ============================================================
 -- НОКЛИП + ФЛАЙ
 -- ============================================================
+local cachedParts = {}
+local lastPartScan = -math.huge
+local PART_SCAN_INTERVAL = 1
+
+local function refreshParts()
+    local now = tick()
+    if now - lastPartScan < PART_SCAN_INTERVAL then return end
+    lastPartScan = now
+    cachedParts = {}
+    local char = LP.Character
+    if not char then return end
+    for _, p in ipairs(char:GetDescendants()) do
+        if p:IsA("BasePart") then
+            table.insert(cachedParts, p)
+        end
+    end
+end
+
+LP.CharacterAdded:Connect(function()
+    cachedParts = {}
+    lastPartScan = -math.huge
+end)
+
 RunService.Stepped:Connect(function()
     if not State.Enabled then return end
     local char = LP.Character
     if not char then return end
 
+    refreshParts()
+
     local shouldNoclip = State.Noclip or (State.Farm and not State.IsLobby)
     if shouldNoclip then
-        for _, p in ipairs(char:GetDescendants()) do
-            if p:IsA("BasePart") then
+        for _, p in ipairs(cachedParts) do
+            if p and p.Parent then
                 p.CanCollide = false
             end
         end
@@ -591,9 +595,67 @@ RunService.Stepped:Connect(function()
 
     local root = char:FindFirstChild("HumanoidRootPart")
     if root then
-        root.Anchored = State.Fly
+        if State.Fly and not State.Busy and not State.Farm then
+            root.Anchored = true
+        else
+            if root.Anchored then root.Anchored = false end
+        end
     end
 end)
+
+-- ============================================================
+-- ПОИСК СЕРВЕРА ПО ИГРОКАМ
+-- ============================================================
+local function findServerByPlayers(maxPlayers)
+    local placeId = game.PlaceId
+    local url = string.format(
+        "https://games.roblox.com/v1/games/%d/servers/Public?limit=100&sortOrder=Asc",
+        placeId
+    )
+    local ok, raw = pcall(function()
+        return game:HttpGet(url)
+    end)
+    if not ok or not raw then
+        logAlways("Не удалось получить список серверов")
+        return nil
+    end
+    local ok2, data = pcall(function()
+        return HttpService:JSONDecode(raw)
+    end)
+    if not ok2 or type(data) ~= "table" or not data.data then
+        logAlways("Не удалось распарсить список серверов")
+        return nil
+    end
+    local candidates = {}
+    for _, srv in ipairs(data.data) do
+        if srv.playing ~= nil and srv.playing <= maxPlayers and srv.id and srv.id ~= game.JobId then
+            table.insert(candidates, srv)
+        end
+    end
+    if #candidates == 0 then
+        logAlways("Серверов с игроками <= " .. tostring(maxPlayers) .. " не найдено")
+        return nil
+    end
+    local chosen = candidates[math.random(1, #candidates)]
+    logAlways("Найден сервер: " .. tostring(chosen.id) .. " | Игроков: " .. tostring(chosen.playing))
+    return chosen.id
+end
+
+local function teleportByPlayers(maxPlayers)
+    local jobId = findServerByPlayers(maxPlayers)
+    if not jobId then
+        return false
+    end
+    local ok, err = pcall(function()
+        TeleportService:TeleportToPlaceInstance(game.PlaceId, jobId, LP)
+    end)
+    if not ok then
+        logAlways("Ошибка телепорта: " .. tostring(err))
+        return false
+    end
+    logAlways("Телепорт на сервер " .. tostring(jobId))
+    return true
+end
 
 -- ============================================================
 -- МЕНЮ
@@ -711,7 +773,7 @@ Instance.new("UIPadding", content).PaddingLeft = UDim.new(0, 10)
 Instance.new("UIPadding", content).PaddingTop = UDim.new(0, 5)
 
 local pages = {}
-local currentPage = "Leaderboard"
+local currentPage = "Farm"
 
 local function createTab(name, icon, pageName)
     local btn = Instance.new("TextButton")
@@ -725,17 +787,23 @@ local function createTab(name, icon, pageName)
     btn.TextXAlignment = Enum.TextXAlignment.Left
     btn.ZIndex = 6
     btn.Parent = sidebar
+    btn:SetAttribute("PageName", pageName)
     Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 8)
     Instance.new("UIPadding", btn).PaddingLeft = UDim.new(0, 10)
     btn.MouseButton1Click:Connect(function()
         currentPage = pageName
         for _, v in ipairs(sidebar:GetChildren()) do
             if v:IsA("TextButton") then
-                if v.Text:find(pageName) then v.BackgroundColor3 = Color3.fromRGB(60, 25, 35)
-                else v.BackgroundColor3 = Color3.fromRGB(30, 20, 26) end
+                if v:GetAttribute("PageName") == pageName then
+                    v.BackgroundColor3 = Color3.fromRGB(60, 25, 35)
+                else
+                    v.BackgroundColor3 = Color3.fromRGB(30, 20, 26)
+                end
             end
         end
-        for pName, pFrame in pairs(pages) do pFrame.Visible = (pName == pageName) end
+        for pName, pFrame in pairs(pages) do
+            pFrame.Visible = (pName == pageName)
+        end
     end)
 end
 
@@ -755,106 +823,15 @@ local function createPage(name)
     return frame
 end
 
-local pageLeaderboard = createPage("Leaderboard")
 local pageFarm = createPage("Farm")
 local pageLocal = createPage("Local Player")
+local pageServers = createPage("Servers")
 local pageSettings = createPage("Settings")
 
-createTab("Лидеры", "🏆", "Leaderboard")
 createTab("Фарм", "💰", "Farm")
 createTab("Локалка", "🏃", "Local Player")
+createTab("Сервера", "🌐", "Servers")
 createTab("Настройки", "⚙️", "Settings")
-
--- ============================================================
--- ЛИДЕРБОРД UI
--- ============================================================
-local lbTitle = Instance.new("TextLabel", pageLeaderboard)
-lbTitle.Size = UDim2.new(1, -10, 0, 26)
-lbTitle.BackgroundTransparency = 1
-lbTitle.Text = "🏆 Топ-10 фармил ExsutClub"
-lbTitle.TextColor3 = Color3.fromRGB(255, 215, 0)
-lbTitle.Font = Enum.Font.GothamBold
-lbTitle.TextSize = 15
-lbTitle.TextXAlignment = Enum.TextXAlignment.Left
-lbTitle.ZIndex = 7
-
-local leaderboardUI = Instance.new("Frame", pageLeaderboard)
-leaderboardUI.Size = UDim2.new(1, -10, 0, 360)
-leaderboardUI.BackgroundColor3 = Color3.fromRGB(28, 20, 24)
-leaderboardUI.BackgroundTransparency = 0.25
-leaderboardUI.ZIndex = 7
-Instance.new("UICorner", leaderboardUI).CornerRadius = UDim.new(0, 8)
-
-local lbLayout = Instance.new("UIListLayout", leaderboardUI)
-lbLayout.Padding = UDim.new(0, 4)
-lbLayout.SortOrder = Enum.SortOrder.LayoutOrder
-Instance.new("UIPadding", leaderboardUI).PaddingTop = UDim.new(0, 8)
-
-local function renderLeaderboard()
-    for _, child in ipairs(leaderboardUI:GetChildren()) do
-        if child:IsA("Frame") then child:Destroy() end
-    end
-    local top = getTop10()
-    if #top == 0 then
-        local empty = Instance.new("TextLabel", leaderboardUI)
-        empty.Size = UDim2.new(1, -20, 0, 30)
-        empty.BackgroundTransparency = 1
-        empty.Text = "Пока нет данных. Пофармите немного!"
-        empty.TextColor3 = Color3.fromRGB(200, 200, 200)
-        empty.Font = Enum.Font.Gotham
-        empty.TextSize = 12
-        return
-    end
-    for i, entry in ipairs(top) do
-        local row = Instance.new("Frame", leaderboardUI)
-        row.Size = UDim2.new(1, -16, 0, 32)
-        row.BackgroundColor3 = (i == 1) and Color3.fromRGB(80, 60, 10)
-            or (i == 2) and Color3.fromRGB(70, 70, 70)
-            or (i == 3) and Color3.fromRGB(80, 50, 20)
-            or Color3.fromRGB(40, 40, 40)
-        row.BackgroundTransparency = 0.35
-        row.ZIndex = 8
-        Instance.new("UICorner", row).CornerRadius = UDim.new(0, 6)
-        local rank = Instance.new("TextLabel", row)
-        rank.Size = UDim2.new(0, 26, 1, 0)
-        rank.Position = UDim2.new(0, 4, 0, 0)
-        rank.BackgroundTransparency = 1
-        rank.Text = "#" .. i
-        rank.TextColor3 = Color3.fromRGB(255, 215, 0)
-        rank.Font = Enum.Font.GothamBold
-        rank.TextSize = 13
-        rank.ZIndex = 9
-        local nameLbl = Instance.new("TextLabel", row)
-        nameLbl.Size = UDim2.new(1, -110, 1, 0)
-        nameLbl.Position = UDim2.new(0, 34, 0, 0)
-        nameLbl.BackgroundTransparency = 1
-        nameLbl.Text = entry.Name
-        nameLbl.TextColor3 = Color3.fromRGB(255, 255, 255)
-        nameLbl.Font = Enum.Font.GothamBold
-        nameLbl.TextSize = 12
-        nameLbl.TextXAlignment = Enum.TextXAlignment.Left
-        nameLbl.ZIndex = 9
-        local coinsLbl = Instance.new("TextLabel", row)
-        coinsLbl.Size = UDim2.new(0, 80, 1, 0)
-        coinsLbl.Position = UDim2.new(1, -84, 0, 0)
-        coinsLbl.BackgroundTransparency = 1
-        coinsLbl.Text = tostring(entry.Coins) .. " 💰"
-        coinsLbl.TextColor3 = Color3.fromRGB(255, 215, 0)
-        coinsLbl.Font = Enum.Font.GothamBold
-        coinsLbl.TextSize = 12
-        coinsLbl.TextXAlignment = Enum.TextXAlignment.Right
-        coinsLbl.ZIndex = 9
-    end
-end
-renderLeaderboard()
-
--- Обновление таблицы каждые 10 секунд
-task.spawn(function()
-    while true do
-        task.wait(10)
-        renderLeaderboard()
-    end
-end)
 
 -- ============================================================
 -- UI ХЕЛПЕРЫ
@@ -988,27 +965,15 @@ end
 -- ВКЛАДКА FARM
 -- ============================================================
 createLabel(pageFarm, "— АВТОФАРМ —")
-createToggle(pageFarm, "Авто Фарм", State.Farm, function(s)
-    State.Farm = s
-end)
-createSlider(pageFarm, "Скорость полёта", 1, 100, State.Speed, function(v)
-    State.Speed = v
-end)
+createToggle(pageFarm, "Авто Фарм", State.Farm, function(s) State.Farm = s end)
+createSlider(pageFarm, "Скорость полёта", 1, 100, State.Speed, function(v) State.Speed = v end)
 createToggle(pageFarm, "Режим: Под картой", State.Mode == "UnderMap", function(s)
     State.Mode = s and "UnderMap" or "Normal"
 end)
-createToggle(pageFarm, "Анти-Мардер", State.AntiMurderer, function(s)
-    State.AntiMurderer = s
-end)
-createSlider(pageFarm, "Дистанция от Мардера", 10, 100, State.MurdererSafeDist, function(v)
-    State.MurdererSafeDist = v
-end)
-createToggle(pageFarm, "Автосмерть при мешке", State.AutoDeath, function(s)
-    State.AutoDeath = s
-end)
-createSlider(pageFarm, "Лимит монет в мешке", 10, 100, State.AutoDeathLimit, function(v)
-    State.AutoDeathLimit = v
-end)
+createToggle(pageFarm, "Анти-Мардер", State.AntiMurderer, function(s) State.AntiMurderer = s end)
+createSlider(pageFarm, "Дистанция от Мардера", 10, 100, State.MurdererSafeDist, function(v) State.MurdererSafeDist = v end)
+createToggle(pageFarm, "Автосмерть при мешке", State.AutoDeath, function(s) State.AutoDeath = s end)
+createSlider(pageFarm, "Лимит монет в мешке", 10, 100, State.AutoDeathLimit, function(v) State.AutoDeathLimit = v end)
 
 -- ============================================================
 -- ВКЛАДКА LOCAL PLAYER
@@ -1017,14 +982,46 @@ createToggle(pageLocal, "Fly + Noclip", State.Fly, function(s) State.Fly = s end
 createToggle(pageLocal, "Noclip", State.Noclip, function(s) State.Noclip = s end)
 
 -- ============================================================
+-- ВКЛАДКА СЕРВЕРА
+-- ============================================================
+createLabel(pageServers, "— ПОИСК СЕРВЕРА —")
+
+local function createServerButton(parent, text, maxPlayers)
+    local btn = Instance.new("TextButton", parent)
+    btn.Size = UDim2.new(1, -10, 0, 36)
+    btn.BackgroundColor3 = Color3.fromRGB(40, 28, 35)
+    btn.Text = text
+    btn.TextColor3 = Color3.fromRGB(255, 255, 255)
+    btn.Font = Enum.Font.GothamBold
+    btn.TextSize = 13
+    btn.ZIndex = 7
+    Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 8)
+    btn.MouseButton1Click:Connect(function()
+        btn.Text = "🔍 Ищем..."
+        btn.Active = false
+        task.spawn(function()
+            local ok = teleportByPlayers(maxPlayers)
+            btn.Text = ok and "✅ Телепорт..." or "❌ Не найдено"
+            task.wait(3)
+            btn.Text = text
+            btn.Active = true
+        end)
+    end)
+    return btn
+end
+
+createServerButton(pageServers, "🔍 Сервер с 0 игроков", 0)
+createServerButton(pageServers, "🔍 Сервер с 1 игроком", 1)
+createServerButton(pageServers, "🔍 Сервер с 2 игроками", 2)
+createServerButton(pageServers, "🔍 Сервер с 3 игроками", 3)
+
+-- ============================================================
 -- ВКЛАДКА НАСТРОЙКИ
 -- ============================================================
-createToggle(pageSettings, "Анти-АФК", true, function(s)
-    AntiAFKEnabled = s
-end)
+createToggle(pageSettings, "Анти-АФК", true, function(s) AntiAFKEnabled = s end)
 
 -- ============================================================
 -- ЗАПУСК
 -- ============================================================
 task.spawn(mainLoop)
-print("[ExsutClub] Clean v5.0 loaded. Pages: Leaderboard, Farm, Local Player, Settings.")
+print("[ExsutClub] Clean v6.1 loaded. Pages: Farm, Local Player, Servers, Settings.")
