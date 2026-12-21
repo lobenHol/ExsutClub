@@ -1,6 +1,7 @@
 -- ============================================================
--- ExsutClub | Clean v7.6 — ПОЛНЫЙ, БЕЗ СОКРАЩЕНИЙ
--- Noclip всегда включён, телепорт на карте, v5.1-логика
+-- ExsutClub | Clean v7.8 — ПОЛНЫЙ, БЕЗ СОКРАЩЕНИЙ
+-- 3 автофарма: Классический / Improved / Teleport on map
+-- Noclip всегда включён, каждый бот — своя монета
 -- ============================================================
 if _G.ExsutClubCleanLoaded then return end
 _G.ExsutClubCleanLoaded = true
@@ -68,24 +69,25 @@ end)
 local State = {
     Speed = 16,
     OffsetY = 2.0,
-    ArriveDist = 1.5,
-    FarmMode = "Teleport",      -- "Teleport" | "Classic"
+    ArriveDist = 0.5,
+    FarmMode = "Teleport",      -- "Teleport" | "Classic" | "Improved"
     Farm = true,
     Enabled = true,
     Collected = 0,
     IsLobby = true,
     Busy = false,
     CoinRadius = 500,
-    CollectPause = 0.05,
+    CollectPause = 0.02,
     Fly = false,
     AutoDeath = true,
     AutoDeathLimit = 40,
     AntiMurderer = false,
     MurdererSafeDist = 30,
     FPSBoost = false,
-    FastReact = false,
+    FastReact = true,
     VisitedCoinsTTL = 5,
-    TeleportDelay = 0.2,
+    TeleportDelay = 0.1,
+    SkipContested = true,
 }
 
 -- ============================================================
@@ -190,15 +192,34 @@ local function countNearbyCoins(pos, radius)
     return count
 end
 
+local function isCoinContested(coinPos, myPos)
+    if not State.SkipContested then return false end
+    for _, plr in ipairs(Players:GetPlayers()) do
+        if plr ~= LP and plr.Character then
+            local hrp = plr.Character:FindFirstChild("HumanoidRootPart")
+            if hrp then
+                local theirDist = (hrp.Position - coinPos).Magnitude
+                local myDist = (myPos - coinPos).Magnitude
+                if theirDist < myDist then
+                    return true
+                end
+            end
+        end
+    end
+    return false
+end
+
 local function findNearestCoin(pos)
     refreshCoinCache()
     local best, bestDist = nil, math.huge
     for _, obj in ipairs(coinCache) do
         if obj and obj.Parent then
-            local d = (obj.Position - pos).Magnitude
-            if d < bestDist then
-                bestDist = d
-                best = obj
+            if not isCoinContested(obj.Position, pos) then
+                local d = (obj.Position - pos).Magnitude
+                if d < bestDist then
+                    bestDist = d
+                    best = obj
+                end
             end
         end
     end
@@ -325,7 +346,7 @@ local function moveToTeleportOnMap(targetPos, offsetY)
 
     local goal = targetPos - Vector3.new(0, offsetY, 0)
     root.CFrame = CFrame.new(goal)
-    task.wait(0.05)
+    task.wait(0.02)
 
     return true
 end
@@ -348,7 +369,7 @@ local function moveToClassic(targetPos, offsetY)
     align.Mode = Enum.PositionAlignmentMode.OneAttachment
     align.MaxForce = math.huge
     align.MaxVelocity = State.Speed
-    align.Responsiveness = 5
+    align.Responsiveness = 10
     align.Position = targetPos - Vector3.new(0, offsetY, 0)
     align.Parent = root
 
@@ -381,7 +402,7 @@ local function moveToClassic(targetPos, offsetY)
     end)
 
     while conn.Connected and os.clock() - start < 12 do
-        task.wait(0.05)
+        task.wait(0.02)
     end
     if conn.Connected then conn:Disconnect() end
 
@@ -389,6 +410,13 @@ local function moveToClassic(targetPos, offsetY)
     attach:Destroy()
 
     return arrived
+end
+
+-- ============================================================
+-- ДВИЖЕНИЕ (Improved — AlignPosition + IsDescendantOf)
+-- ============================================================
+local function moveToImproved(targetPos, offsetY)
+    return moveToClassic(targetPos, offsetY)
 end
 
 -- ============================================================
@@ -412,7 +440,7 @@ local function tryCollectTeleport(coin)
     if visual and visual:IsA("BasePart") and visual.Transparency > 0.5 then return true end
     if coin.Transparency > 0.5 then return true end
 
-    task.wait(0.05)
+    task.wait(0.02)
     if not coin:IsDescendantOf(Workspace) then return true end
     if visual and visual:IsA("BasePart") and visual.Transparency > 0.5 then return true end
     if coin.Transparency > 0.5 then return true end
@@ -434,8 +462,40 @@ local function tryCollectClassic(coin)
     local visual = coin:FindFirstChild("CoinVisual")
     if visual and visual:IsA("BasePart") and visual.Transparency >= 1 then return true end
 
-    task.wait(0.05)
+    task.wait(0.02)
     if not coin or not coin.Parent then return true end
+    if coin.Transparency >= 1 then return true end
+    if visual and visual:IsA("BasePart") and visual.Transparency >= 1 then return true end
+
+    return false
+end
+
+-- ============================================================
+-- СБОР (Improved)
+-- ============================================================
+local function tryCollectImproved(coin)
+    if not coin then return false end
+    if not coin:IsDescendantOf(Workspace) then return true end
+    if coin.Name ~= "Coin_Server" and coin.Name ~= "Coin_Spawn" and coin.Name ~= "MainCoin" then
+        return true
+    end
+
+    task.wait(State.CollectPause)
+
+    if not coin:IsDescendantOf(Workspace) then return true end
+    if coin.Name ~= "Coin_Server" and coin.Name ~= "Coin_Spawn" and coin.Name ~= "MainCoin" then
+        return true
+    end
+    if coin.Transparency >= 1 then return true end
+
+    local visual = coin:FindFirstChild("CoinVisual")
+    if visual and visual:IsA("BasePart") and visual.Transparency >= 1 then return true end
+
+    task.wait(0.02)
+    if not coin:IsDescendantOf(Workspace) then return true end
+    if coin.Name ~= "Coin_Server" and coin.Name ~= "Coin_Spawn" and coin.Name ~= "MainCoin" then
+        return true
+    end
     if coin.Transparency >= 1 then return true end
     if visual and visual:IsA("BasePart") and visual.Transparency >= 1 then return true end
 
@@ -445,6 +505,8 @@ end
 local function tryCollect(coin)
     if State.FarmMode == "Teleport" then
         return tryCollectTeleport(coin)
+    elseif State.FarmMode == "Improved" then
+        return tryCollectImproved(coin)
     else
         return tryCollectClassic(coin)
     end
@@ -574,6 +636,8 @@ local function mainLoop()
                 local arrived
                 if State.FarmMode == "Teleport" then
                     arrived = moveToTeleportOnMap(coin.Position, 0)
+                elseif State.FarmMode == "Improved" then
+                    arrived = moveToImproved(coin.Position, 0)
                 else
                     arrived = moveToClassic(coin.Position, 0)
                 end
@@ -1040,6 +1104,10 @@ farmModeBtn.MouseButton1Click:Connect(function()
         State.FarmMode = "Classic"
         farmModeBtn.Text = "Автофарм: Классический"
         farmModeBtn.BackgroundColor3 = Color3.fromRGB(40, 28, 35)
+    elseif State.FarmMode == "Classic" then
+        State.FarmMode = "Improved"
+        farmModeBtn.Text = "Автофарм: Improved"
+        farmModeBtn.BackgroundColor3 = Color3.fromRGB(40, 50, 80)
     else
         State.FarmMode = "Teleport"
         farmModeBtn.Text = "Автофарм: Телепорт на карте"
@@ -1049,6 +1117,7 @@ end)
 
 createSlider(pageFarm, "VisitedCoins TTL (сек)", 1, 10, State.VisitedCoinsTTL, function(v) State.VisitedCoinsTTL = v end)
 createToggle(pageFarm, "Быстрая реакция", State.FastReact, function(s) State.FastReact = s end)
+createToggle(pageFarm, "Пропускать занятые монеты", State.SkipContested, function(s) State.SkipContested = s end)
 createToggle(pageFarm, "Анти-Мардер", State.AntiMurderer, function(s) State.AntiMurderer = s end)
 createSlider(pageFarm, "Дистанция от Мардера", 10, 100, State.MurdererSafeDist, function(v) State.MurdererSafeDist = v end)
 createToggle(pageFarm, "Автосмерть при мешке", State.AutoDeath, function(s) State.AutoDeath = s end)
@@ -1077,4 +1146,4 @@ end)
 -- ЗАПУСК
 -- ============================================================
 task.spawn(mainLoop)
-print("[ExsutClub] Clean v7.6 (Noclip always on + Teleport + Classic) loaded.")
+print("[ExsutClub] Clean v7.8 (3 autofarms + contested skip + no slowdown) loaded.")
