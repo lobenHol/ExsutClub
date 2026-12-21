@@ -1,6 +1,7 @@
 -- ============================================================
--- ExsutClub | Clean v7.4 — ПОЛНЫЙ, БЕЗ СОКРАЩЕНИЙ
--- + автооткрытие кейсов, автопокупка пасса (легальные клики UI)
+-- ExsutClub | Clean v7.5 — ПОЛНЫЙ, БЕЗ СОКРАЩЕНИЙ
+-- Noclip всегда включён, телепорт-фарм убран
+-- 2 автофарма: Классический + Improved
 -- ============================================================
 if _G.ExsutClubCleanLoaded then return end
 _G.ExsutClubCleanLoaded = true
@@ -69,9 +70,7 @@ local State = {
     Speed = 16,
     OffsetY = 2.0,
     ArriveDist = 1.5,
-    Mode = "TeleportOnMap",
-    FarmMode = "Teleport",
-    Noclip = false,
+    FarmMode = "Classic",       -- "Classic" | "Improved"
     Farm = true,
     Enabled = true,
     Collected = 0,
@@ -87,11 +86,10 @@ local State = {
     FPSBoost = false,
     FastReact = false,
     VisitedCoinsTTL = 5,
-    TeleportDelay = 0.2,
-    AutoCase = false,          -- автооткрытие кейсов
-    AutoPass = false,          -- автопокупка пасса
-    AutoPassCost = 600,        -- цена пасса
-    CaseInterval = 3,          -- интервал открытия кейса (сек)
+    AutoCase = false,
+    AutoPass = false,
+    AutoPassCost = 600,
+    CaseInterval = 3,
 }
 
 -- ============================================================
@@ -404,23 +402,6 @@ local function disableFPSBoost()
 end
 
 -- ============================================================
--- ДВИЖЕНИЕ (Teleport on map)
--- ============================================================
-local function moveToTeleportOnMap(targetPos, offsetY)
-    local char = LP.Character
-    if not char then return false end
-    local root = char:FindFirstChild("HumanoidRootPart")
-    local hum = char:FindFirstChildOfClass("Humanoid")
-    if not root or not hum then return false end
-
-    local goal = targetPos - Vector3.new(0, offsetY, 0)
-    root.CFrame = CFrame.new(goal)
-    task.wait(0.05)
-
-    return true
-end
-
--- ============================================================
 -- ДВИЖЕНИЕ (Classic — AlignPosition)
 -- ============================================================
 local function moveToClassic(targetPos, offsetY)
@@ -489,35 +470,6 @@ local function moveToImproved(targetPos, offsetY)
 end
 
 -- ============================================================
--- СБОР (Teleport)
--- ============================================================
-local function tryCollectTeleport(coin)
-    if not coin then return false end
-    if not coin:IsDescendantOf(Workspace) then return true end
-
-    local visual = coin:FindFirstChild("CoinVisual")
-    if visual and visual:IsA("BasePart") and visual.Transparency > 0.5 then
-        return true
-    end
-    if coin.Transparency > 0.5 then
-        return true
-    end
-
-    task.wait(State.CollectPause)
-
-    if not coin:IsDescendantOf(Workspace) then return true end
-    if visual and visual:IsA("BasePart") and visual.Transparency > 0.5 then return true end
-    if coin.Transparency > 0.5 then return true end
-
-    task.wait(0.05)
-    if not coin:IsDescendantOf(Workspace) then return true end
-    if visual and visual:IsA("BasePart") and visual.Transparency > 0.5 then return true end
-    if coin.Transparency > 0.5 then return true end
-
-    return false
-end
-
--- ============================================================
 -- СБОР (Classic)
 -- ============================================================
 local function tryCollectClassic(coin)
@@ -572,9 +524,7 @@ local function tryCollectImproved(coin)
 end
 
 local function tryCollect(coin)
-    if State.FarmMode == "Teleport" then
-        return tryCollectTeleport(coin)
-    elseif State.FarmMode == "Improved" then
+    if State.FarmMode == "Improved" then
         return tryCollectImproved(coin)
     else
         return tryCollectClassic(coin)
@@ -685,10 +635,7 @@ local function mainLoop()
             task.wait(0.5)
         end
 
-        -- Автооткрытие кейсов
         autoOpenCases()
-
-        -- Автопокупка пасса
         autoBuyPass()
 
         if not State.Farm or State.Busy then
@@ -702,16 +649,10 @@ local function mainLoop()
             else
                 State.Busy = true
 
-                if State.TeleportDelay > 0 and State.FarmMode == "Teleport" then
-                    task.wait(State.TeleportDelay)
-                end
-
                 markVisited(coin)
 
                 local arrived
-                if State.FarmMode == "Teleport" then
-                    arrived = moveToTeleportOnMap(coin.Position, 0)
-                elseif State.FarmMode == "Improved" then
+                if State.FarmMode == "Improved" then
                     arrived = moveToImproved(coin.Position, 0)
                 else
                     arrived = moveToClassic(coin.Position, 0)
@@ -737,17 +678,17 @@ local function mainLoop()
 end
 
 -- ============================================================
--- NOCLIP
+-- NOCLIP (ВСЕГДА ВКЛЮЧЁН) + FLY
 -- ============================================================
 RunService.Stepped:Connect(function()
     if not State.Enabled then return end
     local char = LP.Character
     if not char then return end
 
-    if State.Noclip then
-        local root = char:FindFirstChild("HumanoidRootPart")
-        if root then
-            root.CanCollide = false
+    -- Noclip всегда включён на всех частях
+    for _, p in ipairs(char:GetDescendants()) do
+        if p:IsA("BasePart") then
+            p.CanCollide = false
         end
     end
 
@@ -1168,26 +1109,22 @@ createSlider(pageFarm, "Скорость полёта (макс 25)", 1, 25, Sta
 
 local farmModeBtn = Instance.new("TextButton", pageFarm)
 farmModeBtn.Size = UDim2.new(1, -10, 0, 36)
-farmModeBtn.BackgroundColor3 = Color3.fromRGB(40, 80, 40)
-farmModeBtn.Text = "Автофарм: Телепорт на карте"
+farmModeBtn.BackgroundColor3 = Color3.fromRGB(40, 28, 35)
+farmModeBtn.Text = "Автофарм: Классический"
 farmModeBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
 farmModeBtn.Font = Enum.Font.GothamBold
 farmModeBtn.TextSize = 13
 farmModeBtn.ZIndex = 7
 Instance.new("UICorner", farmModeBtn).CornerRadius = UDim.new(0, 8)
 farmModeBtn.MouseButton1Click:Connect(function()
-    if State.FarmMode == "Teleport" then
-        State.FarmMode = "Classic"
-        farmModeBtn.Text = "Автофарм: Классический"
-        farmModeBtn.BackgroundColor3 = Color3.fromRGB(40, 28, 35)
-    elseif State.FarmMode == "Classic" then
+    if State.FarmMode == "Classic" then
         State.FarmMode = "Improved"
         farmModeBtn.Text = "Автофарм: Improved"
         farmModeBtn.BackgroundColor3 = Color3.fromRGB(40, 50, 80)
     else
-        State.FarmMode = "Teleport"
-        farmModeBtn.Text = "Автофарм: Телепорт на карте"
-        farmModeBtn.BackgroundColor3 = Color3.fromRGB(40, 80, 40)
+        State.FarmMode = "Classic"
+        farmModeBtn.Text = "Автофарм: Классический"
+        farmModeBtn.BackgroundColor3 = Color3.fromRGB(40, 28, 35)
     end
 end)
 
@@ -1202,7 +1139,6 @@ createSlider(pageFarm, "Радиус монет", 200, 3000, State.CoinRadius, f
 -- ============================================================
 -- ВКЛАДКА LOCAL PLAYER
 -- ============================================================
-createToggle(pageLocal, "Noclip", State.Noclip, function(s) State.Noclip = s end)
 createToggle(pageLocal, "Fly", State.Fly, function(s) State.Fly = s end)
 
 -- ============================================================
@@ -1218,7 +1154,6 @@ createToggle(pageSettings, "FPS Boost (убрать эффекты)", State.FPSB
     end
 end)
 
--- Автооткрытие кейсов
 createToggle(pageSettings, "Автооткрытие кейсов", State.AutoCase, function(s)
     State.AutoCase = s
     log("Автооткрытие кейсов:", s and "ВКЛ" or "ВЫКЛ")
@@ -1227,7 +1162,6 @@ createSlider(pageSettings, "Интервал кейсов (сек)", 1, 10, Stat
     State.CaseInterval = v
 end)
 
--- Автопокупка пасса
 createToggle(pageSettings, "Автопокупка пасса", State.AutoPass, function(s)
     State.AutoPass = s
     log("Автопокупка пасса:", s and "ВКЛ" or "ВЫКЛ")
@@ -1240,4 +1174,4 @@ end)
 -- ЗАПУСК
 -- ============================================================
 task.spawn(mainLoop)
-print("[ExsutClub] Clean v7.4 (auto cases + auto pass) loaded.")
+print("[ExsutClub] Clean v7.5 (Noclip always on, no teleport farm) loaded.")
