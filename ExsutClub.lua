@@ -1,6 +1,7 @@
 -- ============================================================
--- ExsutClub | Clean v5.6 — ПОЛНЫЙ, БЕЗ СОКРАЩЕНИЙ
--- + isCoinContested (обход других ботов), FPS Boost
+-- ExsutClub | Clean v6.1 — ПОЛНЫЙ, БЕЗ СОКРАЩЕНИЙ
+-- 2 автофарма (Основной/Безопасный) + быстрая реакция +
+-- ускорение при Мардере + FPS Boost
 -- ============================================================
 if _G.ExsutClubCleanLoaded then return end
 _G.ExsutClubCleanLoaded = true
@@ -69,7 +70,8 @@ local State = {
     Speed = 60,
     OffsetY = 2.0,
     ArriveDist = 1.5,
-    Mode = "Normal",
+    Mode = "Normal",            -- "Normal" | "UnderMap"
+    FarmMode = "Main",          -- "Main" | "Safe"
     Noclip = true,
     Farm = true,
     Enabled = true,
@@ -83,8 +85,11 @@ local State = {
     AutoDeathLimit = 40,
     AntiMurderer = true,
     MurdererSafeDist = 30,
-    SkipContested = true,     -- новая: пропускать монеты, к которым другой игрок ближе
-    FPSBoost = false,         -- новая: FPS Boost
+    FPSBoost = false,
+    FastReact = true,           -- быстрая реакция на свободные монеты
+    MurdererBoost = true,       -- ускорение при Мардере
+    MurdererBoostDist = 60,     -- радиус, в котором Мардер ускоряет
+    MurdererBoostFactor = 1.8,  -- множитель скорости
 }
 
 -- ============================================================
@@ -167,11 +172,11 @@ LP.CharacterAdded:Connect(function()
 end)
 
 -- ============================================================
--- ПОИСК МОНЕТ (Coin_Spawn + CoinVisual)
+-- ПОИСК МОНЕТ (быстрый кэш 0.15 сек)
 -- ============================================================
 local coinCache = {}
 local lastCoinScan = -math.huge
-local COIN_SCAN_INTERVAL = 1.0
+local COIN_SCAN_INTERVAL = 0.15
 
 local function isCoinName(name)
     local lower = name:lower()
@@ -257,9 +262,22 @@ local function isCoinNearMurderer(coinPos)
     return false
 end
 
--- НОВАЯ: другой игрок ближе к монете?
+-- Рядом Мардер?
+local function isMurdererNearby(pos)
+    if not State.MurdererBoost then return false end
+    refreshRoles()
+    for _, plr in ipairs(Players:GetPlayers()) do
+        if plr ~= LP and plr.Character and detectRole(plr) == "Murderer" then
+            local hrp = plr.Character:FindFirstChild("HumanoidRootPart")
+            if hrp and (hrp.Position - pos).Magnitude <= State.MurdererBoostDist then
+                return true
+            end
+        end
+    end
+    return false
+end
+
 local function isCoinContested(coinPos, myPos)
-    if not State.SkipContested then return false end
     for _, plr in ipairs(Players:GetPlayers()) do
         if plr ~= LP and plr.Character then
             local hrp = plr.Character:FindFirstChild("HumanoidRootPart")
@@ -275,7 +293,24 @@ local function isCoinContested(coinPos, myPos)
     return false
 end
 
-local function findNearestCoin(pos)
+local function findNearestCoinMain(pos)
+    refreshCoinCache()
+    local best, bestDist = nil, math.huge
+    for _, obj in ipairs(coinCache) do
+        if obj and obj.Parent then
+            if not isCoinNearMurderer(obj.Position) then
+                local d = (obj.Position - pos).Magnitude
+                if d < bestDist then
+                    bestDist = d
+                    best = obj
+                end
+            end
+        end
+    end
+    return best
+end
+
+local function findNearestCoinSafe(pos)
     refreshCoinCache()
     local best, bestDist = nil, math.huge
     for _, obj in ipairs(coinCache) do
@@ -290,6 +325,14 @@ local function findNearestCoin(pos)
         end
     end
     return best
+end
+
+local function findNearestCoin(pos)
+    if State.FarmMode == "Safe" then
+        return findNearestCoinSafe(pos)
+    else
+        return findNearestCoinMain(pos)
+    end
 end
 
 -- ============================================================
@@ -355,7 +398,6 @@ local function applyFPSBoost()
     if fpsBoostActive then return end
     fpsBoostActive = true
 
-    -- Убираем все эффекты в Workspace
     for _, obj in ipairs(Workspace:GetDescendants()) do
         if obj:IsA("ParticleEmitter") or obj:IsA("Trail") or obj:IsA("Beam")
            or obj:IsA("Smoke") or obj:IsA("Fire") or obj:IsA("Sparkles") then
@@ -366,7 +408,6 @@ local function applyFPSBoost()
         end
     end
 
-    -- Убираем эффекты Lighting
     pcall(function()
         Lighting.GlobalShadows = false
         Lighting.Brightness = 1
@@ -374,7 +415,6 @@ local function applyFPSBoost()
         Lighting.EnvironmentSpecularScale = 0
     end)
 
-    -- Убираем пост-эффекты
     for _, obj in ipairs(Lighting:GetChildren()) do
         if obj:IsA("PostEffect") then
             obj.Enabled = false
@@ -423,7 +463,7 @@ local function moveTo(targetPos, offsetY)
     align.Mode = Enum.PositionAlignmentMode.OneAttachment
     align.MaxForce = math.huge
     align.MaxVelocity = State.Speed
-    align.Responsiveness = 10
+    align.Responsiveness = 25
     align.Position = targetPos - Vector3.new(0, offsetY, 0)
     align.Parent = root
 
@@ -442,9 +482,14 @@ local function moveTo(targetPos, offsetY)
             return
         end
 
-        if State.Speed ~= lastSpeed then
-            lastSpeed = State.Speed
-            align.MaxVelocity = lastSpeed
+        -- Обновляем скорость на лету: если рядом Мардер — ускоряемся
+        local speedNow = State.Speed
+        if State.MurdererBoost and isMurdererNearby(root.Position) then
+            speedNow = State.Speed * State.MurdererBoostFactor
+        end
+        if speedNow ~= lastSpeed then
+            lastSpeed = speedNow
+            align.MaxVelocity = speedNow
         end
 
         local cur = root.Position
@@ -462,7 +507,7 @@ local function moveTo(targetPos, offsetY)
     end)
 
     while conn.Connected and os.clock() - start < 12 do
-        task.wait(0.05)
+        task.wait(0.03)
     end
     if conn.Connected then conn:Disconnect() end
 
@@ -516,9 +561,13 @@ local function moveUnderMap(targetPos)
             return
         end
 
-        if State.Speed ~= lastSpeed then
-            lastSpeed = State.Speed
-            align.MaxVelocity = lastSpeed
+        local speedNow = State.Speed
+        if State.MurdererBoost and isMurdererNearby(root.Position) then
+            speedNow = State.Speed * State.MurdererBoostFactor
+        end
+        if speedNow ~= lastSpeed then
+            lastSpeed = speedNow
+            align.MaxVelocity = speedNow
         end
 
         local cur = root.Position
@@ -535,7 +584,7 @@ local function moveUnderMap(targetPos)
     end)
 
     while conn.Connected and os.clock() - start < 12 do
-        task.wait(0.05)
+        task.wait(0.03)
     end
     if conn.Connected then conn:Disconnect() end
 
@@ -641,7 +690,7 @@ local function getTop10()
 end
 
 -- ============================================================
--- ОСНОВНОЙ ЦИКЛ
+-- ОСНОВНОЙ ЦИКЛ (ускоренная реакция)
 -- ============================================================
 local lastDebug = 0
 
@@ -660,7 +709,8 @@ local function mainLoop()
         if DEBUG and tick() - lastDebug > 3 then
             lastDebug = tick()
             local pos = root and root.Position or Vector3.new(0, 0, 0)
-            log("Кэш монет:", #coinCache,
+            log("Режим:", State.FarmMode,
+                "| Кэш монет:", #coinCache,
                 "| Рядом:", countNearbyCoins(pos, State.CoinRadius),
                 "| Лобби:", State.IsLobby,
                 "| Farm:", State.Farm,
@@ -674,13 +724,13 @@ local function mainLoop()
         end
 
         if not State.Farm or State.Busy then
-            task.wait(0.35)
+            task.wait(State.FastReact and 0.08 or 0.35)
         elseif not root then
             task.wait(0.35)
         else
             local coin = findNearestCoin(root.Position)
             if not coin then
-                task.wait(0.4)
+                task.wait(State.FastReact and 0.1 or 0.4)
             else
                 State.Busy = true
                 local parentCoin = coin.Parent
@@ -714,7 +764,7 @@ local function mainLoop()
                     coin:SetAttribute("CFBusy", false)
                 end
                 State.Busy = false
-                task.wait(0.05)
+                task.wait(State.FastReact and 0.01 or 0.05)
             end
         end
     end
@@ -1177,6 +1227,33 @@ end
 createLabel(pageFarm, "— АВТОФАРМ —")
 createToggle(pageFarm, "Авто Фарм", State.Farm, function(s) State.Farm = s end)
 createSlider(pageFarm, "Скорость полёта", 1, 100, State.Speed, function(v) State.Speed = v end)
+
+-- Переключатель режима автофарма
+local farmModeBtn = Instance.new("TextButton", pageFarm)
+farmModeBtn.Size = UDim2.new(1, -10, 0, 36)
+farmModeBtn.BackgroundColor3 = Color3.fromRGB(40, 28, 35)
+farmModeBtn.Text = "Режим фарма: Основной"
+farmModeBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+farmModeBtn.Font = Enum.Font.GothamBold
+farmModeBtn.TextSize = 13
+farmModeBtn.ZIndex = 7
+Instance.new("UICorner", farmModeBtn).CornerRadius = UDim.new(0, 8)
+farmModeBtn.MouseButton1Click:Connect(function()
+    if State.FarmMode == "Main" then
+        State.FarmMode = "Safe"
+        farmModeBtn.Text = "Режим фарма: Безопасный (обход ботов)"
+        farmModeBtn.BackgroundColor3 = Color3.fromRGB(40, 80, 40)
+    else
+        State.FarmMode = "Main"
+        farmModeBtn.Text = "Режим фарма: Основной"
+        farmModeBtn.BackgroundColor3 = Color3.fromRGB(40, 28, 35)
+    end
+end)
+
+createToggle(pageFarm, "Быстрая реакция", State.FastReact, function(s) State.FastReact = s end)
+createToggle(pageFarm, "Ускорение при Мардере", State.MurdererBoost, function(s) State.MurdererBoost = s end)
+createSlider(pageFarm, "Радиус ускорения", 20, 200, State.MurdererBoostDist, function(v) State.MurdererBoostDist = v end)
+createSlider(pageFarm, "Множитель скорости", 1, 3, State.MurdererBoostFactor, function(v) State.MurdererBoostFactor = v end)
 createToggle(pageFarm, "Режим: Под картой", State.Mode == "UnderMap", function(s)
     State.Mode = s and "UnderMap" or "Normal"
 end)
@@ -1185,7 +1262,6 @@ createSlider(pageFarm, "Дистанция от Мардера", 10, 100, State.
 createToggle(pageFarm, "Автосмерть при мешке", State.AutoDeath, function(s) State.AutoDeath = s end)
 createSlider(pageFarm, "Лимит монет в мешке", 10, 100, State.AutoDeathLimit, function(v) State.AutoDeathLimit = v end)
 createSlider(pageFarm, "Радиус монет", 200, 3000, State.CoinRadius, function(v) State.CoinRadius = v end)
-createToggle(pageFarm, "Пропускать занятые монеты", State.SkipContested, function(s) State.SkipContested = s end)
 
 -- ============================================================
 -- ВКЛАДКА LOCAL PLAYER
@@ -1210,4 +1286,4 @@ end)
 -- ЗАПУСК
 -- ============================================================
 task.spawn(mainLoop)
-print("[ExsutClub] Clean v5.6 (contested skip + FPS boost) loaded.")
+print("[ExsutClub] Clean v6.1 (fast react + murderer boost) loaded.")
