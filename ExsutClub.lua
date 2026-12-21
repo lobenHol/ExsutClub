@@ -1,7 +1,7 @@
 -- ============================================================
--- ExsutClub | Clean v6.2 — ПОЛНЫЙ, БЕЗ СОКРАЩЕНИЙ
--- 2 автофарма: Классический + Улучшенный (поворот + IsDescendantOf)
--- + FPS Boost, лидерборд, анти-мардер, автосмерть, анти-АФК
+-- ExsutClub | Clean v6.5 — ПОЛНЫЙ, БЕЗ СОКРАЩЕНИЙ
+-- Без ускорения (чтобы не кикало модерацией)
+-- 2 автофарма: Классический + Улучшенный
 -- ============================================================
 if _G.ExsutClubCleanLoaded then return end
 _G.ExsutClubCleanLoaded = true
@@ -67,30 +67,27 @@ end)
 -- СОСТОЯНИЕ
 -- ============================================================
 local State = {
-    Speed = 25,
+    Speed = 25,                 -- ФИКСИРОВАННАЯ, без ускорения
     OffsetY = 2.0,
-    ArriveDist = 3.0,
-    Mode = "Normal",            -- "Normal" | "UnderMap"
-    FarmMode = "Main",          -- "Main" (классический) | "Improved" (улучшенный)
+    ArriveDist = 2.0,
+    Mode = "Normal",
+    FarmMode = "Main",          -- "Main" | "Improved"
     Noclip = true,
     Farm = true,
     Enabled = true,
     Collected = 0,
     IsLobby = true,
     Busy = false,
-    CoinRadius = 800,
-    CollectPause = 0.1,
+    CoinRadius = 500,
+    CollectPause = 0.05,
     Fly = false,
     AutoDeath = true,
     AutoDeathLimit = 40,
-    AntiMurderer = true,
+    AntiMurderer = false,
     MurdererSafeDist = 30,
     FPSBoost = false,
     FastReact = true,
-    MurdererBoost = true,
-    MurdererBoostDist = 60,
-    MurdererBoostFactor = 1.8,
-    FaceDown = true,            -- поворот вниз головой (для Improved)
+    FaceDown = false,
 }
 
 -- ============================================================
@@ -177,7 +174,7 @@ end)
 -- ============================================================
 local coinCache = {}
 local lastCoinScan = -math.huge
-local COIN_SCAN_INTERVAL = 0.15
+local COIN_SCAN_INTERVAL = 0.5
 
 local function isCoinName(name)
     local lower = name:lower()
@@ -245,65 +242,15 @@ local function countNearbyCoins(pos, radius)
     return count
 end
 
-local function isCoinNearMurderer(coinPos)
-    if not State.AntiMurderer then return false end
-    refreshRoles()
-    for _, plr in ipairs(Players:GetPlayers()) do
-        if plr ~= LP and plr.Character then
-            if detectRole(plr) == "Murderer" then
-                local hrp = plr.Character:FindFirstChild("HumanoidRootPart")
-                if hrp then
-                    if (hrp.Position - coinPos).Magnitude <= State.MurdererSafeDist then
-                        return true
-                    end
-                end
-            end
-        end
-    end
-    return false
-end
-
-local function isMurdererNearby(pos)
-    if not State.MurdererBoost then return false end
-    refreshRoles()
-    for _, plr in ipairs(Players:GetPlayers()) do
-        if plr ~= LP and plr.Character and detectRole(plr) == "Murderer" then
-            local hrp = plr.Character:FindFirstChild("HumanoidRootPart")
-            if hrp and (hrp.Position - pos).Magnitude <= State.MurdererBoostDist then
-                return true
-            end
-        end
-    end
-    return false
-end
-
-local function isCoinContested(coinPos, myPos)
-    for _, plr in ipairs(Players:GetPlayers()) do
-        if plr ~= LP and plr.Character then
-            local hrp = plr.Character:FindFirstChild("HumanoidRootPart")
-            if hrp then
-                local theirDist = (hrp.Position - coinPos).Magnitude
-                local myDist = (myPos - coinPos).Magnitude
-                if theirDist < myDist then
-                    return true
-                end
-            end
-        end
-    end
-    return false
-end
-
 local function findNearestCoin(pos)
     refreshCoinCache()
     local best, bestDist = nil, math.huge
     for _, obj in ipairs(coinCache) do
         if obj and obj.Parent then
-            if not isCoinNearMurderer(obj.Position) then
-                local d = (obj.Position - pos).Magnitude
-                if d < bestDist then
-                    bestDist = d
-                    best = obj
-                end
+            local d = (obj.Position - pos).Magnitude
+            if d < bestDist then
+                bestDist = d
+                best = obj
             end
         end
     end
@@ -419,7 +366,7 @@ local function disableFPSBoost()
 end
 
 -- ============================================================
--- ДВИЖЕНИЕ (Классический — без поворота)
+-- ДВИЖЕНИЕ (Classic)
 -- ============================================================
 local function moveToClassic(targetPos, offsetY)
     local char = LP.Character
@@ -438,13 +385,12 @@ local function moveToClassic(targetPos, offsetY)
     align.Mode = Enum.PositionAlignmentMode.OneAttachment
     align.MaxForce = math.huge
     align.MaxVelocity = State.Speed
-    align.Responsiveness = 25
+    align.Responsiveness = 10
     align.Position = targetPos - Vector3.new(0, offsetY, 0)
     align.Parent = root
 
     local arrived = false
     local start = os.clock()
-    local lastSpeed = State.Speed
 
     local conn
     conn = RunService.Heartbeat:Connect(function()
@@ -455,15 +401,6 @@ local function moveToClassic(targetPos, offsetY)
         if not root or not root.Parent then
             conn:Disconnect()
             return
-        end
-
-        local speedNow = State.Speed
-        if State.MurdererBoost and isMurdererNearby(root.Position) then
-            speedNow = State.Speed * State.MurdererBoostFactor
-        end
-        if speedNow ~= lastSpeed then
-            lastSpeed = speedNow
-            align.MaxVelocity = speedNow
         end
 
         local cur = root.Position
@@ -481,7 +418,7 @@ local function moveToClassic(targetPos, offsetY)
     end)
 
     while conn.Connected and os.clock() - start < 12 do
-        task.wait(0.03)
+        task.wait(0.05)
     end
     if conn.Connected then conn:Disconnect() end
 
@@ -495,7 +432,7 @@ local function moveToClassic(targetPos, offsetY)
 end
 
 -- ============================================================
--- ДВИЖЕНИЕ (Улучшенный — с поворотом вниз головой)
+-- ДВИЖЕНИЕ (Improved — без CFrame-поворота)
 -- ============================================================
 local function moveToImproved(targetPos, offsetY)
     local char = LP.Character
@@ -506,11 +443,6 @@ local function moveToImproved(targetPos, offsetY)
 
     hum.PlatformStand = true
 
-    -- Поворот вниз головой (один раз, до AlignPosition)
-    if State.FaceDown then
-        root.CFrame = CFrame.new(root.Position) * CFrame.Angles(0, 0, math.rad(180))
-    end
-
     local attach = Instance.new("Attachment")
     attach.Parent = root
 
@@ -519,13 +451,12 @@ local function moveToImproved(targetPos, offsetY)
     align.Mode = Enum.PositionAlignmentMode.OneAttachment
     align.MaxForce = math.huge
     align.MaxVelocity = State.Speed
-    align.Responsiveness = 25
+    align.Responsiveness = 10
     align.Position = targetPos - Vector3.new(0, offsetY, 0)
     align.Parent = root
 
     local arrived = false
     local start = os.clock()
-    local lastSpeed = State.Speed
 
     local conn
     conn = RunService.Heartbeat:Connect(function()
@@ -536,15 +467,6 @@ local function moveToImproved(targetPos, offsetY)
         if not root or not root.Parent then
             conn:Disconnect()
             return
-        end
-
-        local speedNow = State.Speed
-        if State.MurdererBoost and isMurdererNearby(root.Position) then
-            speedNow = State.Speed * State.MurdererBoostFactor
-        end
-        if speedNow ~= lastSpeed then
-            lastSpeed = speedNow
-            align.MaxVelocity = speedNow
         end
 
         local cur = root.Position
@@ -562,7 +484,7 @@ local function moveToImproved(targetPos, offsetY)
     end)
 
     while conn.Connected and os.clock() - start < 12 do
-        task.wait(0.03)
+        task.wait(0.05)
     end
     if conn.Connected then conn:Disconnect() end
 
@@ -576,7 +498,7 @@ local function moveToImproved(targetPos, offsetY)
 end
 
 -- ============================================================
--- СБОР (Классический — Parent + Transparency)
+-- СБОР (Classic)
 -- ============================================================
 local function tryCollectClassic(coin)
     if not coin or not coin.Parent then return false end
@@ -589,7 +511,7 @@ local function tryCollectClassic(coin)
     local visual = coin:FindFirstChild("CoinVisual")
     if visual and visual:IsA("BasePart") and visual.Transparency >= 1 then return true end
 
-    task.wait(0.1)
+    task.wait(0.05)
     if not coin or not coin.Parent then return true end
     if coin.Transparency >= 1 then return true end
     if visual and visual:IsA("BasePart") and visual.Transparency >= 1 then return true end
@@ -598,7 +520,7 @@ local function tryCollectClassic(coin)
 end
 
 -- ============================================================
--- СБОР (Улучшенный — IsDescendantOf + Name)
+-- СБОР (Improved)
 -- ============================================================
 local function tryCollectImproved(coin)
     if not coin then return false end
@@ -618,7 +540,7 @@ local function tryCollectImproved(coin)
     local visual = coin:FindFirstChild("CoinVisual")
     if visual and visual:IsA("BasePart") and visual.Transparency >= 1 then return true end
 
-    task.wait(0.1)
+    task.wait(0.05)
     if not coin:IsDescendantOf(Workspace) then return true end
     if coin.Name ~= "Coin_Server" and coin.Name ~= "Coin_Spawn" and coin.Name ~= "MainCoin" then
         return true
@@ -1244,9 +1166,8 @@ end
 -- ============================================================
 createLabel(pageFarm, "— АВТОФАРМ —")
 createToggle(pageFarm, "Авто Фарм", State.Farm, function(s) State.Farm = s end)
-createSlider(pageFarm, "Скорость полёта", 1, 100, State.Speed, function(v) State.Speed = v end)
+createSlider(pageFarm, "Скорость полёта (макс 25)", 1, 25, State.Speed, function(v) State.Speed = v end)
 
--- Переключатель режима автофарма
 local farmModeBtn = Instance.new("TextButton", pageFarm)
 farmModeBtn.Size = UDim2.new(1, -10, 0, 36)
 farmModeBtn.BackgroundColor3 = Color3.fromRGB(40, 28, 35)
@@ -1270,9 +1191,6 @@ end)
 
 createToggle(pageFarm, "Переворот вниз головой (Improved)", State.FaceDown, function(s) State.FaceDown = s end)
 createToggle(pageFarm, "Быстрая реакция", State.FastReact, function(s) State.FastReact = s end)
-createToggle(pageFarm, "Ускорение при Мардере", State.MurdererBoost, function(s) State.MurdererBoost = s end)
-createSlider(pageFarm, "Радиус ускорения", 20, 200, State.MurdererBoostDist, function(v) State.MurdererBoostDist = v end)
-createSlider(pageFarm, "Множитель скорости", 1, 3, State.MurdererBoostFactor, function(v) State.MurdererBoostFactor = v end)
 createToggle(pageFarm, "Режим: Под картой", State.Mode == "UnderMap", function(s)
     State.Mode = s and "UnderMap" or "Normal"
 end)
@@ -1305,4 +1223,4 @@ end)
 -- ЗАПУСК
 -- ============================================================
 task.spawn(mainLoop)
-print("[ExsutClub] Clean v6.2 (2 autofarms: Classic + Improved) loaded.")
+print("[ExsutClub] Clean v6.5 (no speed boost) loaded.")
