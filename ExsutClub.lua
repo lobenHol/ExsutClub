@@ -1,6 +1,6 @@
 -- ============================================================
--- ExsutClub | Clean v7.2 — ПОЛНЫЙ, БЕЗ СОКРАЩЕНИЙ
--- Телепорт на карте (без подкарты, без Tween)
+-- ExsutClub | Clean v7.3 — ПОЛНЫЙ, БЕЗ СОКРАЩЕНИЙ
+-- 3 автофарма: Классический / Improved / Teleport on map
 -- ============================================================
 if _G.ExsutClubCleanLoaded then return end
 _G.ExsutClubCleanLoaded = true
@@ -70,7 +70,7 @@ local State = {
     OffsetY = 2.0,
     ArriveDist = 1.5,
     Mode = "TeleportOnMap",     -- "TeleportOnMap" | "Classic"
-    FarmMode = "Teleport",      -- "Teleport" | "Classic"
+    FarmMode = "Teleport",      -- "Teleport" | "Classic" | "Improved"
     Noclip = false,
     Farm = true,
     Enabled = true,
@@ -316,7 +316,7 @@ local function disableFPSBoost()
 end
 
 -- ============================================================
--- ДВИЖЕНИЕ (Телепорт на карте)
+-- ДВИЖЕНИЕ (Teleport on map)
 -- ============================================================
 local function moveToTeleportOnMap(targetPos, offsetY)
     local char = LP.Character
@@ -326,8 +326,6 @@ local function moveToTeleportOnMap(targetPos, offsetY)
     if not root or not hum then return false end
 
     local goal = targetPos - Vector3.new(0, offsetY, 0)
-
-    -- Телепорт на карте (без подкарты)
     root.CFrame = CFrame.new(goal)
     task.wait(0.05)
 
@@ -396,6 +394,13 @@ local function moveToClassic(targetPos, offsetY)
 end
 
 -- ============================================================
+-- ДВИЖЕНИЕ (Improved — AlignPosition + IsDescendantOf)
+-- ============================================================
+local function moveToImproved(targetPos, offsetY)
+    return moveToClassic(targetPos, offsetY)
+end
+
+-- ============================================================
 -- СБОР (Teleport)
 -- ============================================================
 local function tryCollectTeleport(coin)
@@ -446,9 +451,43 @@ local function tryCollectClassic(coin)
     return false
 end
 
+-- ============================================================
+-- СБОР (Improved)
+-- ============================================================
+local function tryCollectImproved(coin)
+    if not coin then return false end
+    if not coin:IsDescendantOf(Workspace) then return true end
+    if coin.Name ~= "Coin_Server" and coin.Name ~= "Coin_Spawn" and coin.Name ~= "MainCoin" then
+        return true
+    end
+
+    task.wait(State.CollectPause)
+
+    if not coin:IsDescendantOf(Workspace) then return true end
+    if coin.Name ~= "Coin_Server" and coin.Name ~= "Coin_Spawn" and coin.Name ~= "MainCoin" then
+        return true
+    end
+    if coin.Transparency >= 1 then return true end
+
+    local visual = coin:FindFirstChild("CoinVisual")
+    if visual and visual:IsA("BasePart") and visual.Transparency >= 1 then return true end
+
+    task.wait(0.05)
+    if not coin:IsDescendantOf(Workspace) then return true end
+    if coin.Name ~= "Coin_Server" and coin.Name ~= "Coin_Spawn" and coin.Name ~= "MainCoin" then
+        return true
+    end
+    if coin.Transparency >= 1 then return true end
+    if visual and visual:IsA("BasePart") and visual.Transparency >= 1 then return true end
+
+    return false
+end
+
 local function tryCollect(coin)
     if State.FarmMode == "Teleport" then
         return tryCollectTeleport(coin)
+    elseif State.FarmMode == "Improved" then
+        return tryCollectImproved(coin)
     else
         return tryCollectClassic(coin)
     end
@@ -544,7 +583,7 @@ local function mainLoop()
         if DEBUG and tick() - lastDebug > 3 then
             lastDebug = tick()
             local pos = root and root.Position or Vector3.new(0, 0, 0)
-            log("Режим:", State.Mode,
+            log("Режим:", State.FarmMode,
                 "| Кэш монет:", #coinCache,
                 "| Рядом:", countNearbyCoins(pos, State.CoinRadius),
                 "| Лобби:", State.IsLobby,
@@ -569,15 +608,17 @@ local function mainLoop()
             else
                 State.Busy = true
 
-                if State.TeleportDelay > 0 then
+                if State.TeleportDelay > 0 and State.FarmMode == "Teleport" then
                     task.wait(State.TeleportDelay)
                 end
 
                 markVisited(coin)
 
                 local arrived
-                if State.Mode == "TeleportOnMap" then
+                if State.FarmMode == "Teleport" then
                     arrived = moveToTeleportOnMap(coin.Position, 0)
+                elseif State.FarmMode == "Improved" then
+                    arrived = moveToImproved(coin.Position, 0)
                 else
                     arrived = moveToClassic(coin.Position, 0)
                 end
@@ -1045,6 +1086,10 @@ farmModeBtn.MouseButton1Click:Connect(function()
         State.FarmMode = "Classic"
         farmModeBtn.Text = "Автофарм: Классический"
         farmModeBtn.BackgroundColor3 = Color3.fromRGB(40, 28, 35)
+    elseif State.FarmMode == "Classic" then
+        State.FarmMode = "Improved"
+        farmModeBtn.Text = "Автофарм: Improved"
+        farmModeBtn.BackgroundColor3 = Color3.fromRGB(40, 50, 80)
     else
         State.FarmMode = "Teleport"
         farmModeBtn.Text = "Автофарм: Телепорт на карте"
@@ -1083,4 +1128,4 @@ end)
 -- ЗАПУСК
 -- ============================================================
 task.spawn(mainLoop)
-print("[ExsutClub] Clean v7.2 (Teleport on map) loaded.")
+print("[ExsutClub] Clean v7.3 (3 autofarms: Classic + Improved + Teleport) loaded.")
