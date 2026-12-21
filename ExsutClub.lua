@@ -1,6 +1,6 @@
 -- ============================================================
--- ExsutClub | Clean v7.3 — ПОЛНЫЙ, БЕЗ СОКРАЩЕНИЙ
--- 3 автофарма: Классический / Improved / Teleport on map
+-- ExsutClub | Clean v7.4 — ПОЛНЫЙ, БЕЗ СОКРАЩЕНИЙ
+-- + автооткрытие кейсов, автопокупка пасса (легальные клики UI)
 -- ============================================================
 if _G.ExsutClubCleanLoaded then return end
 _G.ExsutClubCleanLoaded = true
@@ -69,8 +69,8 @@ local State = {
     Speed = 16,
     OffsetY = 2.0,
     ArriveDist = 1.5,
-    Mode = "TeleportOnMap",     -- "TeleportOnMap" | "Classic"
-    FarmMode = "Teleport",      -- "Teleport" | "Classic" | "Improved"
+    Mode = "TeleportOnMap",
+    FarmMode = "Teleport",
     Noclip = false,
     Farm = true,
     Enabled = true,
@@ -88,6 +88,10 @@ local State = {
     FastReact = false,
     VisitedCoinsTTL = 5,
     TeleportDelay = 0.2,
+    AutoCase = false,          -- автооткрытие кейсов
+    AutoPass = false,          -- автопокупка пасса
+    AutoPassCost = 600,        -- цена пасса
+    CaseInterval = 3,          -- интервал открытия кейса (сек)
 }
 
 -- ============================================================
@@ -258,6 +262,90 @@ end
 
 local function isBagFull()
     return getBagCoinCountCached() >= State.AutoDeathLimit
+end
+
+-- ============================================================
+-- АВТООТКРЫТИЕ КЕЙСОВ (легальные клики UI)
+-- ============================================================
+local function findCaseButtons()
+    local pgui = LP:FindFirstChild("PlayerGui")
+    if not pgui then return {} end
+    local found = {}
+    for _, obj in ipairs(pgui:GetDescendants()) do
+        if obj:IsA("TextButton") or obj:IsA("ImageButton") then
+            local n = (obj.Name or ""):lower()
+            local t = ""
+            pcall(function() t = (obj.Text or ""):lower() end)
+            if n:find("case") or n:find("box") or n:find("crate") or n:find("open")
+               or n:find("chest") or n:find("event") or n:find("newyear")
+               or t:find("open") or t:find("открыть") or t:find("case") or t:find("box") then
+                if obj.Visible and obj.Active ~= false then
+                    table.insert(found, obj)
+                end
+            end
+        end
+    end
+    return found
+end
+
+local lastCaseClick = 0
+
+local function autoOpenCases()
+    if not State.AutoCase then return end
+    local now = tick()
+    if now - lastCaseClick < State.CaseInterval then return end
+    lastCaseClick = now
+
+    local buttons = findCaseButtons()
+    for _, btn in ipairs(buttons) do
+        pcall(function()
+            btn:MouseButton1Click()
+            log("Автооткрытие: нажат", btn.Name)
+        end)
+    end
+end
+
+-- ============================================================
+-- АВТОПОКУПКА ПАССА (легальные клики UI)
+-- ============================================================
+local function findPassBuyButtons()
+    local pgui = LP:FindFirstChild("PlayerGui")
+    if not pgui then return {} end
+    local found = {}
+    for _, obj in ipairs(pgui:GetDescendants()) do
+        if obj:IsA("TextButton") or obj:IsA("ImageButton") then
+            local n = (obj.Name or ""):lower()
+            local t = ""
+            pcall(function() t = (obj.Text or ""):lower() end)
+            if n:find("pass") or n:find("buy") or n:find("purchase")
+               or t:find("buy") or t:find("купить") or t:find("pass") or t:find("пасс") then
+                if obj.Visible and obj.Active ~= false then
+                    table.insert(found, obj)
+                end
+            end
+        end
+    end
+    return found
+end
+
+local lastPassClick = 0
+
+local function autoBuyPass()
+    if not State.AutoPass then return end
+    local coins = getBagCoinCountCached()
+    if coins < State.AutoPassCost then return end
+
+    local now = tick()
+    if now - lastPassClick < 5 then return end
+    lastPassClick = now
+
+    local buttons = findPassBuyButtons()
+    for _, btn in ipairs(buttons) do
+        pcall(function()
+            btn:MouseButton1Click()
+            log("Автопокупка пасса: нажат", btn.Name)
+        end)
+    end
 end
 
 -- ============================================================
@@ -596,6 +684,12 @@ local function mainLoop()
             autoDeath()
             task.wait(0.5)
         end
+
+        -- Автооткрытие кейсов
+        autoOpenCases()
+
+        -- Автопокупка пасса
+        autoBuyPass()
 
         if not State.Farm or State.Busy then
             task.wait(State.FastReact and 0.08 or 0.35)
@@ -1124,8 +1218,26 @@ createToggle(pageSettings, "FPS Boost (убрать эффекты)", State.FPSB
     end
 end)
 
+-- Автооткрытие кейсов
+createToggle(pageSettings, "Автооткрытие кейсов", State.AutoCase, function(s)
+    State.AutoCase = s
+    log("Автооткрытие кейсов:", s and "ВКЛ" or "ВЫКЛ")
+end)
+createSlider(pageSettings, "Интервал кейсов (сек)", 1, 10, State.CaseInterval, function(v)
+    State.CaseInterval = v
+end)
+
+-- Автопокупка пасса
+createToggle(pageSettings, "Автопокупка пасса", State.AutoPass, function(s)
+    State.AutoPass = s
+    log("Автопокупка пасса:", s and "ВКЛ" or "ВЫКЛ")
+end)
+createSlider(pageSettings, "Цена пасса (монет)", 100, 5000, State.AutoPassCost, function(v)
+    State.AutoPassCost = v
+end)
+
 -- ============================================================
 -- ЗАПУСК
 -- ============================================================
 task.spawn(mainLoop)
-print("[ExsutClub] Clean v7.3 (3 autofarms: Classic + Improved + Teleport) loaded.")
+print("[ExsutClub] Clean v7.4 (auto cases + auto pass) loaded.")
