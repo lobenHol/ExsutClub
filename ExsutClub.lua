@@ -1,6 +1,6 @@
 -- ============================================================
--- ExsutClub | Clean v5.3 — ПОЛНЫЙ, БЕЗ СОКРАЩЕНИЙ
--- Фикс: Coin_Spawn + CoinVisual, мешки Container/CoinBagContainerScript
+-- ExsutClub | Clean v5.4 — ПОЛНЫЙ, БЕЗ СОКРАЩЕНИЙ
+-- Радиус 1500, поиск сервера с 2 игроками, Coin_Spawn + CoinVisual
 -- ============================================================
 if _G.ExsutClubCleanLoaded then return end
 _G.ExsutClubCleanLoaded = true
@@ -11,6 +11,7 @@ local Workspace = game:GetService("Workspace")
 local UIS = game:GetService("UserInputService")
 local HttpService = game:GetService("HttpService")
 local VirtualUser = game:GetService("VirtualUser")
+local TeleportService = game:GetService("TeleportService")
 local LP = Players.LocalPlayer
 
 local DEBUG = true
@@ -75,7 +76,7 @@ local State = {
     Collected = 0,
     IsLobby = true,
     Busy = false,
-    CoinRadius = 500,
+    CoinRadius = 1500,        -- УВЕЛИЧЕНО с 500 до 1500
     CollectPause = 0.2,
     Fly = false,
     AutoDeath = true,
@@ -89,6 +90,10 @@ local State = {
 -- ============================================================
 local function log(...)
     if DEBUG then print("[ExsutClub]", ...) end
+end
+
+local function logAlways(...)
+    print("[ExsutClub]", ...)
 end
 
 local function getGuiParent()
@@ -181,25 +186,17 @@ local function isCoinName(name)
 end
 
 local function getCoinTarget(obj)
-    -- Возвращает BasePart-цель для полёта (CoinVisual если есть, иначе сам объект)
     if not obj:IsA("BasePart") then return nil end
     if not isCoinName(obj.Name) then return nil end
-
     if obj:GetAttribute("CFBusy") then return nil end
 
-    -- Если есть CoinVisual — это визуал монеты, берём его
     local visual = obj:FindFirstChild("CoinVisual")
     if visual and visual:IsA("BasePart") then
-        if visual.Transparency < 1 then
-            return visual
-        end
+        if visual.Transparency < 1 then return visual end
         return nil
     end
 
-    -- Иначе сам объект (если видим)
-    if obj.Transparency < 1 then
-        return obj
-    end
+    if obj.Transparency < 1 then return obj end
     return nil
 end
 
@@ -208,9 +205,7 @@ local function scanForCoins(container, depth)
     for _, child in ipairs(container:GetChildren()) do
         if child:IsA("BasePart") then
             local target = getCoinTarget(child)
-            if target then
-                table.insert(coinCache, target)
-            end
+            if target then table.insert(coinCache, target) end
         elseif child:IsA("Model") or child:IsA("Folder") then
             scanForCoins(child, depth + 1)
         end
@@ -282,7 +277,7 @@ local function findNearestCoin(pos)
 end
 
 -- ============================================================
--- МЕШКИ (Container + CoinBagContainerScript)
+-- МЕШКИ
 -- ============================================================
 local BAG_NAMES = { "Coin", "Egg", "BeachBall", "Candy", "SnowToken" }
 local BAG_SET = {}
@@ -614,7 +609,6 @@ local function mainLoop()
                 task.wait(0.4)
             else
                 State.Busy = true
-                -- ставим CFBusy на Coin_Spawn (родителя), если это CoinVisual
                 local parentCoin = coin.Parent
                 if parentCoin and parentCoin:IsA("BasePart") and isCoinName(parentCoin.Name) then
                     parentCoin:SetAttribute("CFBusy", true)
@@ -700,6 +694,74 @@ RunService.Stepped:Connect(function()
         root.Anchored = State.Fly
     end
 end)
+
+-- ============================================================
+-- ПОИСК СЕРВЕРА С 2 ИГРОКАМИ
+-- ============================================================
+local function findServerByPlayers(maxPlayers)
+    local placeId = game.PlaceId
+    local url = string.format(
+        "https://games.roblox.com/v1/games/%d/servers/Public?limit=100&sortOrder=Asc",
+        placeId
+    )
+    local ok, raw = pcall(function()
+        return game:HttpGet(url)
+    end)
+    if not ok or not raw then
+        logAlways("Не удалось получить список серверов")
+        return nil
+    end
+    local ok2, data = pcall(function()
+        return HttpService:JSONDecode(raw)
+    end)
+    if not ok2 or type(data) ~= "table" or not data.data then
+        logAlways("Не удалось распарсить список серверов")
+        return nil
+    end
+    local candidates = {}
+    for _, srv in ipairs(data.data) do
+        if srv.playing ~= nil and srv.playing <= maxPlayers
+           and srv.id and srv.id ~= game.JobId
+           and srv.maxPlayers and srv.maxPlayers > srv.playing then
+            table.insert(candidates, srv)
+        end
+    end
+    if #candidates == 0 then
+        logAlways("Серверов с игроками <= " .. tostring(maxPlayers) .. " не найдено")
+        return nil
+    end
+    local chosen = candidates[math.random(1, #candidates)]
+    logAlways("Найден сервер: " .. tostring(chosen.id) .. " | Игроков: " .. tostring(chosen.playing))
+    return chosen.id
+end
+
+local function teleportToTwoPlayers()
+    local jobId = findServerByPlayers(2)
+    if not jobId then
+        return false
+    end
+    local options = Instance.new("TeleportOptions")
+    options.ServerInstanceId = jobId
+
+    local ok, err = pcall(function()
+        TeleportService:TeleportAsync(game.PlaceId, {LP}, options)
+    end)
+    if ok then
+        logAlways("Телепорт на сервер с 2 игроками: " .. tostring(jobId))
+        return true
+    end
+    logAlways("TeleportAsync ошибка: " .. tostring(err))
+
+    local ok2, err2 = pcall(function()
+        TeleportService:Teleport(game.PlaceId, LP)
+    end)
+    if ok2 then
+        logAlways("Fallback: случайный телепорт")
+        return true
+    end
+    logAlways("Ошибка fallback: " .. tostring(err2))
+    return false
+end
 
 -- ============================================================
 -- МЕНЮ
@@ -869,10 +931,12 @@ local pageLeaderboard = createPage("Leaderboard")
 local pageFarm = createPage("Farm")
 local pageLocal = createPage("Local Player")
 local pageSettings = createPage("Settings")
+local pageServers = createPage("Servers")
 
 createTab("Лидеры", "🏆", "Leaderboard")
 createTab("Фарм", "💰", "Farm")
 createTab("Локалка", "🏃", "Local Player")
+createTab("Сервера", "🌐", "Servers")
 createTab("Настройки", "⚙️", "Settings")
 
 -- ============================================================
@@ -1116,12 +1180,39 @@ createToggle(pageFarm, "Анти-Мардер", State.AntiMurderer, function(s) 
 createSlider(pageFarm, "Дистанция от Мардера", 10, 100, State.MurdererSafeDist, function(v) State.MurdererSafeDist = v end)
 createToggle(pageFarm, "Автосмерть при мешке", State.AutoDeath, function(s) State.AutoDeath = s end)
 createSlider(pageFarm, "Лимит монет в мешке", 10, 100, State.AutoDeathLimit, function(v) State.AutoDeathLimit = v end)
+createSlider(pageFarm, "Радиус монет", 200, 3000, State.CoinRadius, function(v) State.CoinRadius = v end)
 
 -- ============================================================
 -- ВКЛАДКА LOCAL PLAYER
 -- ============================================================
 createToggle(pageLocal, "Fly + Noclip", State.Fly, function(s) State.Fly = s end)
 createToggle(pageLocal, "Noclip", State.Noclip, function(s) State.Noclip = s end)
+
+-- ============================================================
+-- ВКЛАДКА СЕРВЕРА (2 ИГРОКА)
+-- ============================================================
+createLabel(pageServers, "— ПОИСК СЕРВЕРА —")
+
+local tpBtn = Instance.new("TextButton", pageServers)
+tpBtn.Size = UDim2.new(1, -10, 0, 36)
+tpBtn.BackgroundColor3 = Color3.fromRGB(40, 28, 35)
+tpBtn.Text = "🔍 Сервер с 2 игроками"
+tpBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+tpBtn.Font = Enum.Font.GothamBold
+tpBtn.TextSize = 13
+tpBtn.ZIndex = 7
+Instance.new("UICorner", tpBtn).CornerRadius = UDim.new(0, 8)
+tpBtn.MouseButton1Click:Connect(function()
+    tpBtn.Text = "🔍 Ищем..."
+    tpBtn.Active = false
+    task.spawn(function()
+        local ok = teleportToTwoPlayers()
+        tpBtn.Text = ok and "✅ Телепорт..." or "❌ Не найдено"
+        task.wait(3)
+        tpBtn.Text = "🔍 Сервер с 2 игроками"
+        tpBtn.Active = true
+    end)
+end)
 
 -- ============================================================
 -- ВКЛАДКА НАСТРОЙКИ
@@ -1132,4 +1223,4 @@ createToggle(pageSettings, "Анти-АФК", true, function(s) AntiAFKEnabled =
 -- ЗАПУСК
 -- ============================================================
 task.spawn(mainLoop)
-print("[ExsutClub] Clean v5.3 (Coin_Spawn fix) loaded.")
+print("[ExsutClub] Clean v5.4 (radius 1500 + server 2) loaded.")
