@@ -1,7 +1,7 @@
 -- ============================================================
--- ExsutClub | Clean v6.5 — ПОЛНЫЙ, БЕЗ СОКРАЩЕНИЙ
--- Без ускорения (чтобы не кикало модерацией)
--- 2 автофарма: Классический + Улучшенный
+-- ExsutClub | Clean v6.6 — ПОЛНЫЙ, БЕЗ СОКРАЩЕНИЙ
+-- 3 автофарма: Классический, Improved, Tween (лучший)
+-- TweenService + VisitedCoins + CoinVisual + гибрид
 -- ============================================================
 if _G.ExsutClubCleanLoaded then return end
 _G.ExsutClubCleanLoaded = true
@@ -13,6 +13,7 @@ local UIS = game:GetService("UserInputService")
 local HttpService = game:GetService("HttpService")
 local VirtualUser = game:GetService("VirtualUser")
 local Lighting = game:GetService("Lighting")
+local TweenService = game:GetService("TweenService")
 local LP = Players.LocalPlayer
 
 local DEBUG = true
@@ -67,11 +68,11 @@ end)
 -- СОСТОЯНИЕ
 -- ============================================================
 local State = {
-    Speed = 25,                 -- ФИКСИРОВАННАЯ, без ускорения
+    Speed = 25,
     OffsetY = 2.0,
     ArriveDist = 2.0,
     Mode = "Normal",
-    FarmMode = "Main",          -- "Main" | "Improved"
+    FarmMode = "Tween",         -- "Main" | "Improved" | "Tween"
     Noclip = true,
     Farm = true,
     Enabled = true,
@@ -87,7 +88,8 @@ local State = {
     MurdererSafeDist = 30,
     FPSBoost = false,
     FastReact = true,
-    FaceDown = false,
+    VisitedCoinsTTL = 3,        -- сколько секунд помнить посещённую монету
+    HybridDistance = 20,        -- если дальше — телепорт, если ближе — твин
 }
 
 -- ============================================================
@@ -123,51 +125,16 @@ task.spawn(function()
 end)
 
 -- ============================================================
--- РОЛИ
+-- VisitedCoins (для Tween-режима)
 -- ============================================================
-local roleCache = {}
-local lastRoleScan = -math.huge
-local ROLE_SCAN_INTERVAL = 2
+local VisitedCoins = {}
 
-local function detectRole(plr)
-    if roleCache[plr] then return roleCache[plr] end
-    if not plr.Character then return "Innocent" end
-    local attrRole = plr:GetAttribute("Role") or plr.Character:GetAttribute("Role")
-    if attrRole then
-        local roleStr = tostring(attrRole):lower()
-        if roleStr:find("murder") then roleCache[plr] = "Murderer"; return "Murderer" end
-        if roleStr:find("sheriff") then roleCache[plr] = "Sheriff"; return "Sheriff" end
-    end
-    for _, container in ipairs({plr.Character, plr:FindFirstChild("Backpack")}) do
-        if container then
-            for _, t2 in ipairs(container:GetChildren()) do
-                if t2:IsA("Tool") then
-                    local name = t2.Name:lower()
-                    if name:find("knife") then roleCache[plr] = "Murderer"; return "Murderer" end
-                    if name:find("gun") or name:find("revolver") then roleCache[plr] = "Sheriff"; return "Sheriff" end
-                end
-            end
-        end
-    end
-    roleCache[plr] = "Innocent"
-    return "Innocent"
+local function markVisited(coin)
+    VisitedCoins[coin] = true
+    task.delay(State.VisitedCoinsTTL, function()
+        VisitedCoins[coin] = nil
+    end)
 end
-
-local function refreshRoles()
-    local now = tick()
-    if now - lastRoleScan < ROLE_SCAN_INTERVAL then return end
-    lastRoleScan = now
-    for _, plr in ipairs(Players:GetPlayers()) do
-        if plr ~= LP and plr.Character then
-            roleCache[plr] = nil
-            detectRole(plr)
-        end
-    end
-end
-
-LP.CharacterAdded:Connect(function()
-    roleCache = {}
-end)
 
 -- ============================================================
 -- ПОИСК МОНЕТ
@@ -190,6 +157,7 @@ local function getCoinTarget(obj)
     if not obj:IsA("BasePart") then return nil end
     if not isCoinName(obj.Name) then return nil end
     if obj:GetAttribute("CFBusy") then return nil end
+    if VisitedCoins[obj] then return nil end
 
     local visual = obj:FindFirstChild("CoinVisual")
     if visual and visual:IsA("BasePart") then
@@ -366,7 +334,7 @@ local function disableFPSBoost()
 end
 
 -- ============================================================
--- ДВИЖЕНИЕ (Classic)
+-- ДВИЖЕНИЕ (Classic — AlignPosition)
 -- ============================================================
 local function moveToClassic(targetPos, offsetY)
     local char = LP.Character
@@ -432,9 +400,16 @@ local function moveToClassic(targetPos, offsetY)
 end
 
 -- ============================================================
--- ДВИЖЕНИЕ (Improved — без CFrame-поворота)
+-- ДВИЖЕНИЕ (Improved — AlignPosition без поворота)
 -- ============================================================
 local function moveToImproved(targetPos, offsetY)
+    return moveToClassic(targetPos, offsetY)
+end
+
+-- ============================================================
+-- ДВИЖЕНИЕ (Tween — лучший, с гибридом)
+-- ============================================================
+local function moveToTween(targetPos, offsetY)
     local char = LP.Character
     if not char then return false end
     local root = char:FindFirstChild("HumanoidRootPart")
@@ -443,58 +418,26 @@ local function moveToImproved(targetPos, offsetY)
 
     hum.PlatformStand = true
 
-    local attach = Instance.new("Attachment")
-    attach.Parent = root
+    local goal = targetPos - Vector3.new(0, offsetY, 0)
+    local dist = (goal - root.Position).Magnitude
 
-    local align = Instance.new("AlignPosition")
-    align.Attachment0 = attach
-    align.Mode = Enum.PositionAlignmentMode.OneAttachment
-    align.MaxForce = math.huge
-    align.MaxVelocity = State.Speed
-    align.Responsiveness = 10
-    align.Position = targetPos - Vector3.new(0, offsetY, 0)
-    align.Parent = root
-
-    local arrived = false
-    local start = os.clock()
-
-    local conn
-    conn = RunService.Heartbeat:Connect(function()
-        if not State.Enabled or not State.Farm then
-            conn:Disconnect()
-            return
-        end
-        if not root or not root.Parent then
-            conn:Disconnect()
-            return
-        end
-
-        local cur = root.Position
-        local goal = targetPos - Vector3.new(0, offsetY, 0)
-        if (goal - cur).Magnitude <= State.ArriveDist then
-            arrived = true
-            align.Enabled = false
-            conn:Disconnect()
-            return
-        end
-
-        if (align.Position - goal).Magnitude > 1 then
-            align.Position = goal
-        end
-    end)
-
-    while conn.Connected and os.clock() - start < 12 do
+    if dist > State.HybridDistance then
+        -- далеко — телепорт (мгновенно)
+        root.CFrame = CFrame.new(goal)
         task.wait(0.05)
+    else
+        -- близко — твин (плавно)
+        local duration = math.clamp(dist / State.Speed, 0.05, 5)
+        local tweenInfo = TweenInfo.new(duration, Enum.EasingStyle.Linear)
+        local tween = TweenService:Create(root, tweenInfo, {CFrame = CFrame.new(goal)})
+        tween:Play()
+        tween.Completed:Wait()
     end
-    if conn.Connected then conn:Disconnect() end
 
-    align:Destroy()
-    attach:Destroy()
-
-    if root.Parent then
+    if hum then
         hum.PlatformStand = false
     end
-    return arrived
+    return true
 end
 
 -- ============================================================
@@ -520,7 +463,7 @@ local function tryCollectClassic(coin)
 end
 
 -- ============================================================
--- СБОР (Improved)
+-- СБОР (Improved — IsDescendantOf + Name)
 -- ============================================================
 local function tryCollectImproved(coin)
     if not coin then return false end
@@ -551,8 +494,39 @@ local function tryCollectImproved(coin)
     return false
 end
 
+-- ============================================================
+-- СБОР (Tween — CoinVisual + Transparency)
+-- ============================================================
+local function tryCollectTween(coin)
+    if not coin then return false end
+    if not coin:IsDescendantOf(Workspace) then return true end
+
+    local visual = coin:FindFirstChild("CoinVisual")
+    if visual and visual:IsA("BasePart") and visual.Transparency > 0.5 then
+        return true
+    end
+    if coin.Transparency > 0.5 then
+        return true
+    end
+
+    task.wait(State.CollectPause)
+
+    if not coin:IsDescendantOf(Workspace) then return true end
+    if visual and visual:IsA("BasePart") and visual.Transparency > 0.5 then return true end
+    if coin.Transparency > 0.5 then return true end
+
+    task.wait(0.05)
+    if not coin:IsDescendantOf(Workspace) then return true end
+    if visual and visual:IsA("BasePart") and visual.Transparency > 0.5 then return true end
+    if coin.Transparency > 0.5 then return true end
+
+    return false
+end
+
 local function tryCollect(coin)
-    if State.FarmMode == "Improved" then
+    if State.FarmMode == "Tween" then
+        return tryCollectTween(coin)
+    elseif State.FarmMode == "Improved" then
         return tryCollectImproved(coin)
     else
         return tryCollectClassic(coin)
@@ -681,7 +655,10 @@ local function mainLoop()
                 end
 
                 local arrived
-                if State.FarmMode == "Improved" then
+                if State.FarmMode == "Tween" then
+                    markVisited(coin)
+                    arrived = moveToTween(coin.Position, 0)
+                elseif State.FarmMode == "Improved" then
                     arrived = moveToImproved(coin.Position, 0)
                 else
                     arrived = moveToClassic(coin.Position, 0)
@@ -1170,26 +1147,31 @@ createSlider(pageFarm, "Скорость полёта (макс 25)", 1, 25, Sta
 
 local farmModeBtn = Instance.new("TextButton", pageFarm)
 farmModeBtn.Size = UDim2.new(1, -10, 0, 36)
-farmModeBtn.BackgroundColor3 = Color3.fromRGB(40, 28, 35)
-farmModeBtn.Text = "Автофарм: Классический"
+farmModeBtn.BackgroundColor3 = Color3.fromRGB(40, 80, 40)
+farmModeBtn.Text = "Автофарм: Tween (лучший)"
 farmModeBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
 farmModeBtn.Font = Enum.Font.GothamBold
 farmModeBtn.TextSize = 13
 farmModeBtn.ZIndex = 7
 Instance.new("UICorner", farmModeBtn).CornerRadius = UDim.new(0, 8)
 farmModeBtn.MouseButton1Click:Connect(function()
-    if State.FarmMode == "Main" then
-        State.FarmMode = "Improved"
-        farmModeBtn.Text = "Автофарм: Улучшенный"
-        farmModeBtn.BackgroundColor3 = Color3.fromRGB(40, 80, 40)
-    else
+    if State.FarmMode == "Tween" then
         State.FarmMode = "Main"
         farmModeBtn.Text = "Автофарм: Классический"
         farmModeBtn.BackgroundColor3 = Color3.fromRGB(40, 28, 35)
+    elseif State.FarmMode == "Main" then
+        State.FarmMode = "Improved"
+        farmModeBtn.Text = "Автофарм: Improved"
+        farmModeBtn.BackgroundColor3 = Color3.fromRGB(40, 50, 80)
+    else
+        State.FarmMode = "Tween"
+        farmModeBtn.Text = "Автофарм: Tween (лучший)"
+        farmModeBtn.BackgroundColor3 = Color3.fromRGB(40, 80, 40)
     end
 end)
 
-createToggle(pageFarm, "Переворот вниз головой (Improved)", State.FaceDown, function(s) State.FaceDown = s end)
+createSlider(pageFarm, "Hybrid: дистанция телепорта", 10, 100, State.HybridDistance, function(v) State.HybridDistance = v end)
+createSlider(pageFarm, "VisitedCoins TTL (сек)", 1, 10, State.VisitedCoinsTTL, function(v) State.VisitedCoinsTTL = v end)
 createToggle(pageFarm, "Быстрая реакция", State.FastReact, function(s) State.FastReact = s end)
 createToggle(pageFarm, "Режим: Под картой", State.Mode == "UnderMap", function(s)
     State.Mode = s and "UnderMap" or "Normal"
@@ -1223,4 +1205,4 @@ end)
 -- ЗАПУСК
 -- ============================================================
 task.spawn(mainLoop)
-print("[ExsutClub] Clean v6.5 (no speed boost) loaded.")
+print("[ExsutClub] Clean v6.6 (3 autofarms: Classic + Improved + Tween) loaded.")
