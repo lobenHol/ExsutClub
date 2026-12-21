@@ -1,6 +1,6 @@
 -- ============================================================
--- ExsutClub | Clean v5.4 — ПОЛНЫЙ, БЕЗ СОКРАЩЕНИЙ
--- Радиус 1500, поиск сервера с 2 игроками, Coin_Spawn + CoinVisual
+-- ExsutClub | Clean v5.6 — ПОЛНЫЙ, БЕЗ СОКРАЩЕНИЙ
+-- + isCoinContested (обход других ботов), FPS Boost
 -- ============================================================
 if _G.ExsutClubCleanLoaded then return end
 _G.ExsutClubCleanLoaded = true
@@ -11,7 +11,7 @@ local Workspace = game:GetService("Workspace")
 local UIS = game:GetService("UserInputService")
 local HttpService = game:GetService("HttpService")
 local VirtualUser = game:GetService("VirtualUser")
-local TeleportService = game:GetService("TeleportService")
+local Lighting = game:GetService("Lighting")
 local LP = Players.LocalPlayer
 
 local DEBUG = true
@@ -76,13 +76,15 @@ local State = {
     Collected = 0,
     IsLobby = true,
     Busy = false,
-    CoinRadius = 1500,        -- УВЕЛИЧЕНО с 500 до 1500
+    CoinRadius = 1500,
     CollectPause = 0.2,
     Fly = false,
     AutoDeath = true,
     AutoDeathLimit = 40,
     AntiMurderer = true,
     MurdererSafeDist = 30,
+    SkipContested = true,     -- новая: пропускать монеты, к которым другой игрок ближе
+    FPSBoost = false,         -- новая: FPS Boost
 }
 
 -- ============================================================
@@ -90,10 +92,6 @@ local State = {
 -- ============================================================
 local function log(...)
     if DEBUG then print("[ExsutClub]", ...) end
-end
-
-local function logAlways(...)
-    print("[ExsutClub]", ...)
 end
 
 local function getGuiParent()
@@ -259,12 +257,30 @@ local function isCoinNearMurderer(coinPos)
     return false
 end
 
+-- НОВАЯ: другой игрок ближе к монете?
+local function isCoinContested(coinPos, myPos)
+    if not State.SkipContested then return false end
+    for _, plr in ipairs(Players:GetPlayers()) do
+        if plr ~= LP and plr.Character then
+            local hrp = plr.Character:FindFirstChild("HumanoidRootPart")
+            if hrp then
+                local theirDist = (hrp.Position - coinPos).Magnitude
+                local myDist = (myPos - coinPos).Magnitude
+                if theirDist < myDist then
+                    return true
+                end
+            end
+        end
+    end
+    return false
+end
+
 local function findNearestCoin(pos)
     refreshCoinCache()
     local best, bestDist = nil, math.huge
     for _, obj in ipairs(coinCache) do
         if obj and obj.Parent then
-            if not isCoinNearMurderer(obj.Position) then
+            if not isCoinNearMurderer(obj.Position) and not isCoinContested(obj.Position, pos) then
                 local d = (obj.Position - pos).Magnitude
                 if d < bestDist then
                     bestDist = d
@@ -327,6 +343,64 @@ end
 
 local function isBagFull()
     return getBagCoinCountCached() >= State.AutoDeathLimit
+end
+
+-- ============================================================
+-- FPS BOOST
+-- ============================================================
+local savedEffects = {}
+local fpsBoostActive = false
+
+local function applyFPSBoost()
+    if fpsBoostActive then return end
+    fpsBoostActive = true
+
+    -- Убираем все эффекты в Workspace
+    for _, obj in ipairs(Workspace:GetDescendants()) do
+        if obj:IsA("ParticleEmitter") or obj:IsA("Trail") or obj:IsA("Beam")
+           or obj:IsA("Smoke") or obj:IsA("Fire") or obj:IsA("Sparkles") then
+            if obj.Enabled then
+                obj.Enabled = false
+                savedEffects[obj] = true
+            end
+        end
+    end
+
+    -- Убираем эффекты Lighting
+    pcall(function()
+        Lighting.GlobalShadows = false
+        Lighting.Brightness = 1
+        Lighting.EnvironmentDiffuseScale = 0
+        Lighting.EnvironmentSpecularScale = 0
+    end)
+
+    -- Убираем пост-эффекты
+    for _, obj in ipairs(Lighting:GetChildren()) do
+        if obj:IsA("PostEffect") then
+            obj.Enabled = false
+            savedEffects[obj] = true
+        end
+    end
+
+    log("FPS Boost: ВКЛ")
+end
+
+local function disableFPSBoost()
+    if not fpsBoostActive then return end
+    fpsBoostActive = false
+
+    for obj, _ in pairs(savedEffects) do
+        if obj and obj.Parent then
+            obj.Enabled = true
+        end
+    end
+    savedEffects = {}
+
+    pcall(function()
+        Lighting.GlobalShadows = true
+    end)
+
+    log("FPS Boost: ВЫКЛ")
 end
 
 -- ============================================================
@@ -696,74 +770,6 @@ RunService.Stepped:Connect(function()
 end)
 
 -- ============================================================
--- ПОИСК СЕРВЕРА С 2 ИГРОКАМИ
--- ============================================================
-local function findServerByPlayers(maxPlayers)
-    local placeId = game.PlaceId
-    local url = string.format(
-        "https://games.roblox.com/v1/games/%d/servers/Public?limit=100&sortOrder=Asc",
-        placeId
-    )
-    local ok, raw = pcall(function()
-        return game:HttpGet(url)
-    end)
-    if not ok or not raw then
-        logAlways("Не удалось получить список серверов")
-        return nil
-    end
-    local ok2, data = pcall(function()
-        return HttpService:JSONDecode(raw)
-    end)
-    if not ok2 or type(data) ~= "table" or not data.data then
-        logAlways("Не удалось распарсить список серверов")
-        return nil
-    end
-    local candidates = {}
-    for _, srv in ipairs(data.data) do
-        if srv.playing ~= nil and srv.playing <= maxPlayers
-           and srv.id and srv.id ~= game.JobId
-           and srv.maxPlayers and srv.maxPlayers > srv.playing then
-            table.insert(candidates, srv)
-        end
-    end
-    if #candidates == 0 then
-        logAlways("Серверов с игроками <= " .. tostring(maxPlayers) .. " не найдено")
-        return nil
-    end
-    local chosen = candidates[math.random(1, #candidates)]
-    logAlways("Найден сервер: " .. tostring(chosen.id) .. " | Игроков: " .. tostring(chosen.playing))
-    return chosen.id
-end
-
-local function teleportToTwoPlayers()
-    local jobId = findServerByPlayers(2)
-    if not jobId then
-        return false
-    end
-    local options = Instance.new("TeleportOptions")
-    options.ServerInstanceId = jobId
-
-    local ok, err = pcall(function()
-        TeleportService:TeleportAsync(game.PlaceId, {LP}, options)
-    end)
-    if ok then
-        logAlways("Телепорт на сервер с 2 игроками: " .. tostring(jobId))
-        return true
-    end
-    logAlways("TeleportAsync ошибка: " .. tostring(err))
-
-    local ok2, err2 = pcall(function()
-        TeleportService:Teleport(game.PlaceId, LP)
-    end)
-    if ok2 then
-        logAlways("Fallback: случайный телепорт")
-        return true
-    end
-    logAlways("Ошибка fallback: " .. tostring(err2))
-    return false
-end
-
--- ============================================================
 -- МЕНЮ
 -- ============================================================
 local gui = Instance.new("ScreenGui")
@@ -931,12 +937,10 @@ local pageLeaderboard = createPage("Leaderboard")
 local pageFarm = createPage("Farm")
 local pageLocal = createPage("Local Player")
 local pageSettings = createPage("Settings")
-local pageServers = createPage("Servers")
 
 createTab("Лидеры", "🏆", "Leaderboard")
 createTab("Фарм", "💰", "Farm")
 createTab("Локалка", "🏃", "Local Player")
-createTab("Сервера", "🌐", "Servers")
 createTab("Настройки", "⚙️", "Settings")
 
 -- ============================================================
@@ -1181,6 +1185,7 @@ createSlider(pageFarm, "Дистанция от Мардера", 10, 100, State.
 createToggle(pageFarm, "Автосмерть при мешке", State.AutoDeath, function(s) State.AutoDeath = s end)
 createSlider(pageFarm, "Лимит монет в мешке", 10, 100, State.AutoDeathLimit, function(v) State.AutoDeathLimit = v end)
 createSlider(pageFarm, "Радиус монет", 200, 3000, State.CoinRadius, function(v) State.CoinRadius = v end)
+createToggle(pageFarm, "Пропускать занятые монеты", State.SkipContested, function(s) State.SkipContested = s end)
 
 -- ============================================================
 -- ВКЛАДКА LOCAL PLAYER
@@ -1189,38 +1194,20 @@ createToggle(pageLocal, "Fly + Noclip", State.Fly, function(s) State.Fly = s end
 createToggle(pageLocal, "Noclip", State.Noclip, function(s) State.Noclip = s end)
 
 -- ============================================================
--- ВКЛАДКА СЕРВЕРА (2 ИГРОКА)
--- ============================================================
-createLabel(pageServers, "— ПОИСК СЕРВЕРА —")
-
-local tpBtn = Instance.new("TextButton", pageServers)
-tpBtn.Size = UDim2.new(1, -10, 0, 36)
-tpBtn.BackgroundColor3 = Color3.fromRGB(40, 28, 35)
-tpBtn.Text = "🔍 Сервер с 2 игроками"
-tpBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
-tpBtn.Font = Enum.Font.GothamBold
-tpBtn.TextSize = 13
-tpBtn.ZIndex = 7
-Instance.new("UICorner", tpBtn).CornerRadius = UDim.new(0, 8)
-tpBtn.MouseButton1Click:Connect(function()
-    tpBtn.Text = "🔍 Ищем..."
-    tpBtn.Active = false
-    task.spawn(function()
-        local ok = teleportToTwoPlayers()
-        tpBtn.Text = ok and "✅ Телепорт..." or "❌ Не найдено"
-        task.wait(3)
-        tpBtn.Text = "🔍 Сервер с 2 игроками"
-        tpBtn.Active = true
-    end)
-end)
-
--- ============================================================
 -- ВКЛАДКА НАСТРОЙКИ
 -- ============================================================
 createToggle(pageSettings, "Анти-АФК", true, function(s) AntiAFKEnabled = s end)
+createToggle(pageSettings, "FPS Boost (убрать эффекты)", State.FPSBoost, function(s)
+    State.FPSBoost = s
+    if s then
+        applyFPSBoost()
+    else
+        disableFPSBoost()
+    end
+end)
 
 -- ============================================================
 -- ЗАПУСК
 -- ============================================================
 task.spawn(mainLoop)
-print("[ExsutClub] Clean v5.4 (radius 1500 + server 2) loaded.")
+print("[ExsutClub] Clean v5.6 (contested skip + FPS boost) loaded.")
