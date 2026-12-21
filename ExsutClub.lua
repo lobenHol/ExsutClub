@@ -1,7 +1,6 @@
 -- ============================================================
--- ExsutClub | Clean v7.5 — ПОЛНЫЙ, БЕЗ СОКРАЩЕНИЙ
--- Noclip всегда включён, телепорт-фарм убран
--- 2 автофарма: Классический + Improved
+-- ExsutClub | Clean v7.6 — ПОЛНЫЙ, БЕЗ СОКРАЩЕНИЙ
+-- Noclip всегда включён, телепорт на карте, v5.1-логика
 -- ============================================================
 if _G.ExsutClubCleanLoaded then return end
 _G.ExsutClubCleanLoaded = true
@@ -70,7 +69,7 @@ local State = {
     Speed = 16,
     OffsetY = 2.0,
     ArriveDist = 1.5,
-    FarmMode = "Classic",       -- "Classic" | "Improved"
+    FarmMode = "Teleport",      -- "Teleport" | "Classic"
     Farm = true,
     Enabled = true,
     Collected = 0,
@@ -86,10 +85,7 @@ local State = {
     FPSBoost = false,
     FastReact = false,
     VisitedCoinsTTL = 5,
-    AutoCase = false,
-    AutoPass = false,
-    AutoPassCost = 600,
-    CaseInterval = 3,
+    TeleportDelay = 0.2,
 }
 
 -- ============================================================
@@ -263,90 +259,6 @@ local function isBagFull()
 end
 
 -- ============================================================
--- АВТООТКРЫТИЕ КЕЙСОВ (легальные клики UI)
--- ============================================================
-local function findCaseButtons()
-    local pgui = LP:FindFirstChild("PlayerGui")
-    if not pgui then return {} end
-    local found = {}
-    for _, obj in ipairs(pgui:GetDescendants()) do
-        if obj:IsA("TextButton") or obj:IsA("ImageButton") then
-            local n = (obj.Name or ""):lower()
-            local t = ""
-            pcall(function() t = (obj.Text or ""):lower() end)
-            if n:find("case") or n:find("box") or n:find("crate") or n:find("open")
-               or n:find("chest") or n:find("event") or n:find("newyear")
-               or t:find("open") or t:find("открыть") or t:find("case") or t:find("box") then
-                if obj.Visible and obj.Active ~= false then
-                    table.insert(found, obj)
-                end
-            end
-        end
-    end
-    return found
-end
-
-local lastCaseClick = 0
-
-local function autoOpenCases()
-    if not State.AutoCase then return end
-    local now = tick()
-    if now - lastCaseClick < State.CaseInterval then return end
-    lastCaseClick = now
-
-    local buttons = findCaseButtons()
-    for _, btn in ipairs(buttons) do
-        pcall(function()
-            btn:MouseButton1Click()
-            log("Автооткрытие: нажат", btn.Name)
-        end)
-    end
-end
-
--- ============================================================
--- АВТОПОКУПКА ПАССА (легальные клики UI)
--- ============================================================
-local function findPassBuyButtons()
-    local pgui = LP:FindFirstChild("PlayerGui")
-    if not pgui then return {} end
-    local found = {}
-    for _, obj in ipairs(pgui:GetDescendants()) do
-        if obj:IsA("TextButton") or obj:IsA("ImageButton") then
-            local n = (obj.Name or ""):lower()
-            local t = ""
-            pcall(function() t = (obj.Text or ""):lower() end)
-            if n:find("pass") or n:find("buy") or n:find("purchase")
-               or t:find("buy") or t:find("купить") or t:find("pass") or t:find("пасс") then
-                if obj.Visible and obj.Active ~= false then
-                    table.insert(found, obj)
-                end
-            end
-        end
-    end
-    return found
-end
-
-local lastPassClick = 0
-
-local function autoBuyPass()
-    if not State.AutoPass then return end
-    local coins = getBagCoinCountCached()
-    if coins < State.AutoPassCost then return end
-
-    local now = tick()
-    if now - lastPassClick < 5 then return end
-    lastPassClick = now
-
-    local buttons = findPassBuyButtons()
-    for _, btn in ipairs(buttons) do
-        pcall(function()
-            btn:MouseButton1Click()
-            log("Автопокупка пасса: нажат", btn.Name)
-        end)
-    end
-end
-
--- ============================================================
 -- FPS BOOST
 -- ============================================================
 local savedEffects = {}
@@ -399,6 +311,23 @@ local function disableFPSBoost()
     end)
 
     log("FPS Boost: ВЫКЛ")
+end
+
+-- ============================================================
+-- ДВИЖЕНИЕ (Teleport on map)
+-- ============================================================
+local function moveToTeleportOnMap(targetPos, offsetY)
+    local char = LP.Character
+    if not char then return false end
+    local root = char:FindFirstChild("HumanoidRootPart")
+    local hum = char:FindFirstChildOfClass("Humanoid")
+    if not root or not hum then return false end
+
+    local goal = targetPos - Vector3.new(0, offsetY, 0)
+    root.CFrame = CFrame.new(goal)
+    task.wait(0.05)
+
+    return true
 end
 
 -- ============================================================
@@ -463,10 +392,32 @@ local function moveToClassic(targetPos, offsetY)
 end
 
 -- ============================================================
--- ДВИЖЕНИЕ (Improved — AlignPosition + IsDescendantOf)
+-- СБОР (Teleport)
 -- ============================================================
-local function moveToImproved(targetPos, offsetY)
-    return moveToClassic(targetPos, offsetY)
+local function tryCollectTeleport(coin)
+    if not coin then return false end
+    if not coin:IsDescendantOf(Workspace) then return true end
+
+    local visual = coin:FindFirstChild("CoinVisual")
+    if visual and visual:IsA("BasePart") and visual.Transparency > 0.5 then
+        return true
+    end
+    if coin.Transparency > 0.5 then
+        return true
+    end
+
+    task.wait(State.CollectPause)
+
+    if not coin:IsDescendantOf(Workspace) then return true end
+    if visual and visual:IsA("BasePart") and visual.Transparency > 0.5 then return true end
+    if coin.Transparency > 0.5 then return true end
+
+    task.wait(0.05)
+    if not coin:IsDescendantOf(Workspace) then return true end
+    if visual and visual:IsA("BasePart") and visual.Transparency > 0.5 then return true end
+    if coin.Transparency > 0.5 then return true end
+
+    return false
 end
 
 -- ============================================================
@@ -491,41 +442,9 @@ local function tryCollectClassic(coin)
     return false
 end
 
--- ============================================================
--- СБОР (Improved)
--- ============================================================
-local function tryCollectImproved(coin)
-    if not coin then return false end
-    if not coin:IsDescendantOf(Workspace) then return true end
-    if coin.Name ~= "Coin_Server" and coin.Name ~= "Coin_Spawn" and coin.Name ~= "MainCoin" then
-        return true
-    end
-
-    task.wait(State.CollectPause)
-
-    if not coin:IsDescendantOf(Workspace) then return true end
-    if coin.Name ~= "Coin_Server" and coin.Name ~= "Coin_Spawn" and coin.Name ~= "MainCoin" then
-        return true
-    end
-    if coin.Transparency >= 1 then return true end
-
-    local visual = coin:FindFirstChild("CoinVisual")
-    if visual and visual:IsA("BasePart") and visual.Transparency >= 1 then return true end
-
-    task.wait(0.05)
-    if not coin:IsDescendantOf(Workspace) then return true end
-    if coin.Name ~= "Coin_Server" and coin.Name ~= "Coin_Spawn" and coin.Name ~= "MainCoin" then
-        return true
-    end
-    if coin.Transparency >= 1 then return true end
-    if visual and visual:IsA("BasePart") and visual.Transparency >= 1 then return true end
-
-    return false
-end
-
 local function tryCollect(coin)
-    if State.FarmMode == "Improved" then
-        return tryCollectImproved(coin)
+    if State.FarmMode == "Teleport" then
+        return tryCollectTeleport(coin)
     else
         return tryCollectClassic(coin)
     end
@@ -635,9 +554,6 @@ local function mainLoop()
             task.wait(0.5)
         end
 
-        autoOpenCases()
-        autoBuyPass()
-
         if not State.Farm or State.Busy then
             task.wait(State.FastReact and 0.08 or 0.35)
         elseif not root then
@@ -649,11 +565,15 @@ local function mainLoop()
             else
                 State.Busy = true
 
+                if State.TeleportDelay > 0 and State.FarmMode == "Teleport" then
+                    task.wait(State.TeleportDelay)
+                end
+
                 markVisited(coin)
 
                 local arrived
-                if State.FarmMode == "Improved" then
-                    arrived = moveToImproved(coin.Position, 0)
+                if State.FarmMode == "Teleport" then
+                    arrived = moveToTeleportOnMap(coin.Position, 0)
                 else
                     arrived = moveToClassic(coin.Position, 0)
                 end
@@ -685,7 +605,6 @@ RunService.Stepped:Connect(function()
     local char = LP.Character
     if not char then return end
 
-    -- Noclip всегда включён на всех частях
     for _, p in ipairs(char:GetDescendants()) do
         if p:IsA("BasePart") then
             p.CanCollide = false
@@ -1109,22 +1028,22 @@ createSlider(pageFarm, "Скорость полёта (макс 25)", 1, 25, Sta
 
 local farmModeBtn = Instance.new("TextButton", pageFarm)
 farmModeBtn.Size = UDim2.new(1, -10, 0, 36)
-farmModeBtn.BackgroundColor3 = Color3.fromRGB(40, 28, 35)
-farmModeBtn.Text = "Автофарм: Классический"
+farmModeBtn.BackgroundColor3 = Color3.fromRGB(40, 80, 40)
+farmModeBtn.Text = "Автофарм: Телепорт на карте"
 farmModeBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
 farmModeBtn.Font = Enum.Font.GothamBold
 farmModeBtn.TextSize = 13
 farmModeBtn.ZIndex = 7
 Instance.new("UICorner", farmModeBtn).CornerRadius = UDim.new(0, 8)
 farmModeBtn.MouseButton1Click:Connect(function()
-    if State.FarmMode == "Classic" then
-        State.FarmMode = "Improved"
-        farmModeBtn.Text = "Автофарм: Improved"
-        farmModeBtn.BackgroundColor3 = Color3.fromRGB(40, 50, 80)
-    else
+    if State.FarmMode == "Teleport" then
         State.FarmMode = "Classic"
         farmModeBtn.Text = "Автофарм: Классический"
         farmModeBtn.BackgroundColor3 = Color3.fromRGB(40, 28, 35)
+    else
+        State.FarmMode = "Teleport"
+        farmModeBtn.Text = "Автофарм: Телепорт на карте"
+        farmModeBtn.BackgroundColor3 = Color3.fromRGB(40, 80, 40)
     end
 end)
 
@@ -1154,24 +1073,8 @@ createToggle(pageSettings, "FPS Boost (убрать эффекты)", State.FPSB
     end
 end)
 
-createToggle(pageSettings, "Автооткрытие кейсов", State.AutoCase, function(s)
-    State.AutoCase = s
-    log("Автооткрытие кейсов:", s and "ВКЛ" or "ВЫКЛ")
-end)
-createSlider(pageSettings, "Интервал кейсов (сек)", 1, 10, State.CaseInterval, function(v)
-    State.CaseInterval = v
-end)
-
-createToggle(pageSettings, "Автопокупка пасса", State.AutoPass, function(s)
-    State.AutoPass = s
-    log("Автопокупка пасса:", s and "ВКЛ" or "ВЫКЛ")
-end)
-createSlider(pageSettings, "Цена пасса (монет)", 100, 5000, State.AutoPassCost, function(v)
-    State.AutoPassCost = v
-end)
-
 -- ============================================================
 -- ЗАПУСК
 -- ============================================================
 task.spawn(mainLoop)
-print("[ExsutClub] Clean v7.5 (Noclip always on, no teleport farm) loaded.")
+print("[ExsutClub] Clean v7.6 (Noclip always on + Teleport + Classic) loaded.")
