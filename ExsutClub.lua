@@ -1,6 +1,6 @@
 -- ============================================================
--- ExsutClub | Clean v7.0 — ПОЛНЫЙ, БЕЗ СОКРАЩЕНИЙ
--- 3 автофарма + отдельная панель "Под картой" + FPS Boost
+-- ExsutClub | Clean v7.2 — ПОЛНЫЙ, БЕЗ СОКРАЩЕНИЙ
+-- Телепорт на карте (без подкарты, без Tween)
 -- ============================================================
 if _G.ExsutClubCleanLoaded then return end
 _G.ExsutClubCleanLoaded = true
@@ -12,7 +12,6 @@ local UIS = game:GetService("UserInputService")
 local HttpService = game:GetService("HttpService")
 local VirtualUser = game:GetService("VirtualUser")
 local Lighting = game:GetService("Lighting")
-local TweenService = game:GetService("TweenService")
 local LP = Players.LocalPlayer
 
 local DEBUG = true
@@ -70,8 +69,8 @@ local State = {
     Speed = 16,
     OffsetY = 2.0,
     ArriveDist = 1.5,
-    Mode = "UnderMapTween",
-    FarmMode = "Tween",
+    Mode = "TeleportOnMap",     -- "TeleportOnMap" | "Classic"
+    FarmMode = "Teleport",      -- "Teleport" | "Classic"
     Noclip = false,
     Farm = true,
     Enabled = true,
@@ -88,8 +87,6 @@ local State = {
     FPSBoost = false,
     FastReact = false,
     VisitedCoinsTTL = 5,
-    UnderMapY = -50,
-    UnderMapSpeed = 20,
     TeleportDelay = 0.2,
 }
 
@@ -319,6 +316,25 @@ local function disableFPSBoost()
 end
 
 -- ============================================================
+-- ДВИЖЕНИЕ (Телепорт на карте)
+-- ============================================================
+local function moveToTeleportOnMap(targetPos, offsetY)
+    local char = LP.Character
+    if not char then return false end
+    local root = char:FindFirstChild("HumanoidRootPart")
+    local hum = char:FindFirstChildOfClass("Humanoid")
+    if not root or not hum then return false end
+
+    local goal = targetPos - Vector3.new(0, offsetY, 0)
+
+    -- Телепорт на карте (без подкарты)
+    root.CFrame = CFrame.new(goal)
+    task.wait(0.05)
+
+    return true
+end
+
+-- ============================================================
 -- ДВИЖЕНИЕ (Classic — AlignPosition)
 -- ============================================================
 local function moveToClassic(targetPos, offsetY)
@@ -380,129 +396,9 @@ local function moveToClassic(targetPos, offsetY)
 end
 
 -- ============================================================
--- ДВИЖЕНИЕ (Improved — AlignPosition + IsDescendantOf)
+-- СБОР (Teleport)
 -- ============================================================
-local function moveToImproved(targetPos, offsetY)
-    return moveToClassic(targetPos, offsetY)
-end
-
--- ============================================================
--- ДВИЖЕНИЕ (Tween — обычный)
--- ============================================================
-local function moveToTween(targetPos, offsetY)
-    local char = LP.Character
-    if not char then return false end
-    local root = char:FindFirstChild("HumanoidRootPart")
-    local hum = char:FindFirstChildOfClass("Humanoid")
-    if not root or not hum then return false end
-
-    local goal = targetPos - Vector3.new(0, offsetY, 0)
-    local dist = (goal - root.Position).Magnitude
-
-    local duration = math.clamp(dist / State.Speed, 0.05, 5)
-    local tweenInfo = TweenInfo.new(duration, Enum.EasingStyle.Linear)
-    local tween = TweenService:Create(root, tweenInfo, {CFrame = CFrame.new(goal)})
-    tween:Play()
-    tween.Completed:Wait()
-
-    return true
-end
-
--- ============================================================
--- ДВИЖЕНИЕ (Tween под картой)
--- ============================================================
-local function moveToUnderMapTween(targetPos, offsetY)
-    local char = LP.Character
-    if not char then return false end
-    local root = char:FindFirstChild("HumanoidRootPart")
-    local hum = char:FindFirstChildOfClass("Humanoid")
-    if not root or not hum then return false end
-
-    -- 1. Опуститься под карту
-    local underPos = CFrame.new(root.Position.X, State.UnderMapY, root.Position.Z)
-    local distDown = (underPos.Position - root.Position).Magnitude
-    local durDown = math.clamp(distDown / State.UnderMapSpeed, 0.05, 5)
-    local tweenDown = TweenService:Create(root, TweenInfo.new(durDown, Enum.EasingStyle.Linear), {CFrame = underPos})
-    tweenDown:Play()
-    tweenDown.Completed:Wait()
-
-    -- 2. Tween к монете по X/Z под картой
-    local targetUnder = CFrame.new(targetPos.X, State.UnderMapY, targetPos.Z)
-    local distUnder = (targetUnder.Position - root.Position).Magnitude
-    local durUnder = math.clamp(distUnder / State.UnderMapSpeed, 0.05, 5)
-    local tweenUnder = TweenService:Create(root, TweenInfo.new(durUnder, Enum.EasingStyle.Linear), {CFrame = targetUnder})
-    tweenUnder:Play()
-    tweenUnder.Completed:Wait()
-
-    -- 3. Подняться к монете
-    local targetUp = CFrame.new(targetPos.X, targetPos.Y - offsetY, targetPos.Z)
-    local distUp = (targetUp.Position - root.Position).Magnitude
-    local durUp = math.clamp(distUp / State.UnderMapSpeed, 0.05, 5)
-    local tweenUp = TweenService:Create(root, TweenInfo.new(durUp, Enum.EasingStyle.Linear), {CFrame = targetUp})
-    tweenUp:Play()
-    tweenUp.Completed:Wait()
-
-    return true
-end
-
--- ============================================================
--- СБОР (Classic)
--- ============================================================
-local function tryCollectClassic(coin)
-    if not coin or not coin.Parent then return false end
-
-    task.wait(State.CollectPause)
-
-    if not coin or not coin.Parent then return true end
-    if coin.Transparency >= 1 then return true end
-
-    local visual = coin:FindFirstChild("CoinVisual")
-    if visual and visual:IsA("BasePart") and visual.Transparency >= 1 then return true end
-
-    task.wait(0.05)
-    if not coin or not coin.Parent then return true end
-    if coin.Transparency >= 1 then return true end
-    if visual and visual:IsA("BasePart") and visual.Transparency >= 1 then return true end
-
-    return false
-end
-
--- ============================================================
--- СБОР (Improved)
--- ============================================================
-local function tryCollectImproved(coin)
-    if not coin then return false end
-    if not coin:IsDescendantOf(Workspace) then return true end
-    if coin.Name ~= "Coin_Server" and coin.Name ~= "Coin_Spawn" and coin.Name ~= "MainCoin" then
-        return true
-    end
-
-    task.wait(State.CollectPause)
-
-    if not coin:IsDescendantOf(Workspace) then return true end
-    if coin.Name ~= "Coin_Server" and coin.Name ~= "Coin_Spawn" and coin.Name ~= "MainCoin" then
-        return true
-    end
-    if coin.Transparency >= 1 then return true end
-
-    local visual = coin:FindFirstChild("CoinVisual")
-    if visual and visual:IsA("BasePart") and visual.Transparency >= 1 then return true end
-
-    task.wait(0.05)
-    if not coin:IsDescendantOf(Workspace) then return true end
-    if coin.Name ~= "Coin_Server" and coin.Name ~= "Coin_Spawn" and coin.Name ~= "MainCoin" then
-        return true
-    end
-    if coin.Transparency >= 1 then return true end
-    if visual and visual:IsA("BasePart") and visual.Transparency >= 1 then return true end
-
-    return false
-end
-
--- ============================================================
--- СБОР (Tween)
--- ============================================================
-local function tryCollectTween(coin)
+local function tryCollectTeleport(coin)
     if not coin then return false end
     if not coin:IsDescendantOf(Workspace) then return true end
 
@@ -528,11 +424,31 @@ local function tryCollectTween(coin)
     return false
 end
 
+-- ============================================================
+-- СБОР (Classic)
+-- ============================================================
+local function tryCollectClassic(coin)
+    if not coin or not coin.Parent then return false end
+
+    task.wait(State.CollectPause)
+
+    if not coin or not coin.Parent then return true end
+    if coin.Transparency >= 1 then return true end
+
+    local visual = coin:FindFirstChild("CoinVisual")
+    if visual and visual:IsA("BasePart") and visual.Transparency >= 1 then return true end
+
+    task.wait(0.05)
+    if not coin or not coin.Parent then return true end
+    if coin.Transparency >= 1 then return true end
+    if visual and visual:IsA("BasePart") and visual.Transparency >= 1 then return true end
+
+    return false
+end
+
 local function tryCollect(coin)
-    if State.FarmMode == "Tween" then
-        return tryCollectTween(coin)
-    elseif State.FarmMode == "Improved" then
-        return tryCollectImproved(coin)
+    if State.FarmMode == "Teleport" then
+        return tryCollectTeleport(coin)
     else
         return tryCollectClassic(coin)
     end
@@ -657,13 +573,13 @@ local function mainLoop()
                     task.wait(State.TeleportDelay)
                 end
 
+                markVisited(coin)
+
                 local arrived
-                if State.Mode == "UnderMapTween" then
-                    markVisited(coin)
-                    arrived = moveToUnderMapTween(coin.Position, 0)
+                if State.Mode == "TeleportOnMap" then
+                    arrived = moveToTeleportOnMap(coin.Position, 0)
                 else
-                    markVisited(coin)
-                    arrived = moveToTween(coin.Position, 0)
+                    arrived = moveToClassic(coin.Position, 0)
                 end
 
                 if arrived and coin and coin.Parent then
@@ -872,13 +788,11 @@ end
 
 local pageLeaderboard = createPage("Leaderboard")
 local pageFarm = createPage("Farm")
-local pageUnderMap = createPage("UnderMap")
 local pageLocal = createPage("Local Player")
 local pageSettings = createPage("Settings")
 
 createTab("Лидеры", "🏆", "Leaderboard")
 createTab("Фарм", "💰", "Farm")
-createTab("Под картой", "🕳️", "UnderMap")
 createTab("Локалка", "🏃", "Local Player")
 createTab("Настройки", "⚙️", "Settings")
 
@@ -1120,24 +1034,20 @@ createSlider(pageFarm, "Скорость полёта (макс 25)", 1, 25, Sta
 local farmModeBtn = Instance.new("TextButton", pageFarm)
 farmModeBtn.Size = UDim2.new(1, -10, 0, 36)
 farmModeBtn.BackgroundColor3 = Color3.fromRGB(40, 80, 40)
-farmModeBtn.Text = "Автофарм: Tween (лучший)"
+farmModeBtn.Text = "Автофарм: Телепорт на карте"
 farmModeBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
 farmModeBtn.Font = Enum.Font.GothamBold
 farmModeBtn.TextSize = 13
 farmModeBtn.ZIndex = 7
 Instance.new("UICorner", farmModeBtn).CornerRadius = UDim.new(0, 8)
 farmModeBtn.MouseButton1Click:Connect(function()
-    if State.FarmMode == "Tween" then
-        State.FarmMode = "Main"
+    if State.FarmMode == "Teleport" then
+        State.FarmMode = "Classic"
         farmModeBtn.Text = "Автофарм: Классический"
         farmModeBtn.BackgroundColor3 = Color3.fromRGB(40, 28, 35)
-    elseif State.FarmMode == "Main" then
-        State.FarmMode = "Improved"
-        farmModeBtn.Text = "Автофарм: Improved"
-        farmModeBtn.BackgroundColor3 = Color3.fromRGB(40, 50, 80)
     else
-        State.FarmMode = "Tween"
-        farmModeBtn.Text = "Автофарм: Tween (лучший)"
+        State.FarmMode = "Teleport"
+        farmModeBtn.Text = "Автофарм: Телепорт на карте"
         farmModeBtn.BackgroundColor3 = Color3.fromRGB(40, 80, 40)
     end
 end)
@@ -1149,14 +1059,6 @@ createSlider(pageFarm, "Дистанция от Мардера", 10, 100, State.
 createToggle(pageFarm, "Автосмерть при мешке", State.AutoDeath, function(s) State.AutoDeath = s end)
 createSlider(pageFarm, "Лимит монет в мешке", 10, 100, State.AutoDeathLimit, function(v) State.AutoDeathLimit = v end)
 createSlider(pageFarm, "Радиус монет", 200, 3000, State.CoinRadius, function(v) State.CoinRadius = v end)
-
--- ============================================================
--- ВКЛАДКА UNDERMAP
--- ============================================================
-createLabel(pageUnderMap, "— НАСТРОЙКИ ПОД КАРТОЙ —")
-createSlider(pageUnderMap, "Глубина под картой (Y)", -200, -20, State.UnderMapY, function(v) State.UnderMapY = v end)
-createSlider(pageUnderMap, "Скорость под картой", 5, 40, State.UnderMapSpeed, function(v) State.UnderMapSpeed = v end)
-createSlider(pageUnderMap, "Задержка перед Tween (сек)", 0, 2, State.TeleportDelay, function(v) State.TeleportDelay = v end)
 
 -- ============================================================
 -- ВКЛАДКА LOCAL PLAYER
@@ -1181,4 +1083,4 @@ end)
 -- ЗАПУСК
 -- ============================================================
 task.spawn(mainLoop)
-print("[ExsutClub] Clean v7.0 (full, no shortcuts) loaded.")
+print("[ExsutClub] Clean v7.2 (Teleport on map) loaded.")
