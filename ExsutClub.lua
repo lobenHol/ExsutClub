@@ -1,7 +1,6 @@
 -- ============================================================
--- ExsutClub | Clean v6.6 — ПОЛНЫЙ, БЕЗ СОКРАЩЕНИЙ
--- 3 автофарма: Классический, Improved, Tween (лучший)
--- TweenService + VisitedCoins + CoinVisual + гибрид
+-- ExsutClub | Clean v7.0 — ПОЛНЫЙ, БЕЗ СОКРАЩЕНИЙ
+-- 3 автофарма + отдельная панель "Под картой" + FPS Boost
 -- ============================================================
 if _G.ExsutClubCleanLoaded then return end
 _G.ExsutClubCleanLoaded = true
@@ -68,12 +67,12 @@ end)
 -- СОСТОЯНИЕ
 -- ============================================================
 local State = {
-    Speed = 25,
+    Speed = 16,
     OffsetY = 2.0,
-    ArriveDist = 2.0,
-    Mode = "Normal",
-    FarmMode = "Tween",         -- "Main" | "Improved" | "Tween"
-    Noclip = true,
+    ArriveDist = 1.5,
+    Mode = "UnderMapTween",
+    FarmMode = "Tween",
+    Noclip = false,
     Farm = true,
     Enabled = true,
     Collected = 0,
@@ -87,9 +86,11 @@ local State = {
     AntiMurderer = false,
     MurdererSafeDist = 30,
     FPSBoost = false,
-    FastReact = true,
-    VisitedCoinsTTL = 3,        -- сколько секунд помнить посещённую монету
-    HybridDistance = 20,        -- если дальше — телепорт, если ближе — твин
+    FastReact = false,
+    VisitedCoinsTTL = 5,
+    UnderMapY = -50,
+    UnderMapSpeed = 20,
+    TeleportDelay = 0.2,
 }
 
 -- ============================================================
@@ -110,22 +111,7 @@ local function getGuiParent()
 end
 
 -- ============================================================
--- СБРОС CFBusy
--- ============================================================
-task.spawn(function()
-    task.wait(1)
-    local n = 0
-    for _, obj in ipairs(Workspace:GetDescendants()) do
-        if obj:IsA("BasePart") and obj:GetAttribute("CFBusy") then
-            obj:SetAttribute("CFBusy", false)
-            n = n + 1
-        end
-    end
-    if n > 0 then log("Сброшено CFBusy на", n, "объектах") end
-end)
-
--- ============================================================
--- VisitedCoins (для Tween-режима)
+-- VisitedCoins
 -- ============================================================
 local VisitedCoins = {}
 
@@ -156,7 +142,6 @@ end
 local function getCoinTarget(obj)
     if not obj:IsA("BasePart") then return nil end
     if not isCoinName(obj.Name) then return nil end
-    if obj:GetAttribute("CFBusy") then return nil end
     if VisitedCoins[obj] then return nil end
 
     local visual = obj:FindFirstChild("CoinVisual")
@@ -343,8 +328,6 @@ local function moveToClassic(targetPos, offsetY)
     local hum = char:FindFirstChildOfClass("Humanoid")
     if not root or not hum then return false end
 
-    hum.PlatformStand = true
-
     local attach = Instance.new("Attachment")
     attach.Parent = root
 
@@ -353,7 +336,7 @@ local function moveToClassic(targetPos, offsetY)
     align.Mode = Enum.PositionAlignmentMode.OneAttachment
     align.MaxForce = math.huge
     align.MaxVelocity = State.Speed
-    align.Responsiveness = 10
+    align.Responsiveness = 5
     align.Position = targetPos - Vector3.new(0, offsetY, 0)
     align.Parent = root
 
@@ -393,21 +376,18 @@ local function moveToClassic(targetPos, offsetY)
     align:Destroy()
     attach:Destroy()
 
-    if root.Parent then
-        hum.PlatformStand = false
-    end
     return arrived
 end
 
 -- ============================================================
--- ДВИЖЕНИЕ (Improved — AlignPosition без поворота)
+-- ДВИЖЕНИЕ (Improved — AlignPosition + IsDescendantOf)
 -- ============================================================
 local function moveToImproved(targetPos, offsetY)
     return moveToClassic(targetPos, offsetY)
 end
 
 -- ============================================================
--- ДВИЖЕНИЕ (Tween — лучший, с гибридом)
+-- ДВИЖЕНИЕ (Tween — обычный)
 -- ============================================================
 local function moveToTween(targetPos, offsetY)
     local char = LP.Character
@@ -416,27 +396,52 @@ local function moveToTween(targetPos, offsetY)
     local hum = char:FindFirstChildOfClass("Humanoid")
     if not root or not hum then return false end
 
-    hum.PlatformStand = true
-
     local goal = targetPos - Vector3.new(0, offsetY, 0)
     local dist = (goal - root.Position).Magnitude
 
-    if dist > State.HybridDistance then
-        -- далеко — телепорт (мгновенно)
-        root.CFrame = CFrame.new(goal)
-        task.wait(0.05)
-    else
-        -- близко — твин (плавно)
-        local duration = math.clamp(dist / State.Speed, 0.05, 5)
-        local tweenInfo = TweenInfo.new(duration, Enum.EasingStyle.Linear)
-        local tween = TweenService:Create(root, tweenInfo, {CFrame = CFrame.new(goal)})
-        tween:Play()
-        tween.Completed:Wait()
-    end
+    local duration = math.clamp(dist / State.Speed, 0.05, 5)
+    local tweenInfo = TweenInfo.new(duration, Enum.EasingStyle.Linear)
+    local tween = TweenService:Create(root, tweenInfo, {CFrame = CFrame.new(goal)})
+    tween:Play()
+    tween.Completed:Wait()
 
-    if hum then
-        hum.PlatformStand = false
-    end
+    return true
+end
+
+-- ============================================================
+-- ДВИЖЕНИЕ (Tween под картой)
+-- ============================================================
+local function moveToUnderMapTween(targetPos, offsetY)
+    local char = LP.Character
+    if not char then return false end
+    local root = char:FindFirstChild("HumanoidRootPart")
+    local hum = char:FindFirstChildOfClass("Humanoid")
+    if not root or not hum then return false end
+
+    -- 1. Опуститься под карту
+    local underPos = CFrame.new(root.Position.X, State.UnderMapY, root.Position.Z)
+    local distDown = (underPos.Position - root.Position).Magnitude
+    local durDown = math.clamp(distDown / State.UnderMapSpeed, 0.05, 5)
+    local tweenDown = TweenService:Create(root, TweenInfo.new(durDown, Enum.EasingStyle.Linear), {CFrame = underPos})
+    tweenDown:Play()
+    tweenDown.Completed:Wait()
+
+    -- 2. Tween к монете по X/Z под картой
+    local targetUnder = CFrame.new(targetPos.X, State.UnderMapY, targetPos.Z)
+    local distUnder = (targetUnder.Position - root.Position).Magnitude
+    local durUnder = math.clamp(distUnder / State.UnderMapSpeed, 0.05, 5)
+    local tweenUnder = TweenService:Create(root, TweenInfo.new(durUnder, Enum.EasingStyle.Linear), {CFrame = targetUnder})
+    tweenUnder:Play()
+    tweenUnder.Completed:Wait()
+
+    -- 3. Подняться к монете
+    local targetUp = CFrame.new(targetPos.X, targetPos.Y - offsetY, targetPos.Z)
+    local distUp = (targetUp.Position - root.Position).Magnitude
+    local durUp = math.clamp(distUp / State.UnderMapSpeed, 0.05, 5)
+    local tweenUp = TweenService:Create(root, TweenInfo.new(durUp, Enum.EasingStyle.Linear), {CFrame = targetUp})
+    tweenUp:Play()
+    tweenUp.Completed:Wait()
+
     return true
 end
 
@@ -463,7 +468,7 @@ local function tryCollectClassic(coin)
 end
 
 -- ============================================================
--- СБОР (Improved — IsDescendantOf + Name)
+-- СБОР (Improved)
 -- ============================================================
 local function tryCollectImproved(coin)
     if not coin then return false end
@@ -495,7 +500,7 @@ local function tryCollectImproved(coin)
 end
 
 -- ============================================================
--- СБОР (Tween — CoinVisual + Transparency)
+-- СБОР (Tween)
 -- ============================================================
 local function tryCollectTween(coin)
     if not coin then return false end
@@ -623,7 +628,7 @@ local function mainLoop()
         if DEBUG and tick() - lastDebug > 3 then
             lastDebug = tick()
             local pos = root and root.Position or Vector3.new(0, 0, 0)
-            log("Режим:", State.FarmMode,
+            log("Режим:", State.Mode,
                 "| Кэш монет:", #coinCache,
                 "| Рядом:", countNearbyCoins(pos, State.CoinRadius),
                 "| Лобби:", State.IsLobby,
@@ -647,21 +652,18 @@ local function mainLoop()
                 task.wait(State.FastReact and 0.1 or 0.4)
             else
                 State.Busy = true
-                local parentCoin = coin.Parent
-                if parentCoin and parentCoin:IsA("BasePart") and isCoinName(parentCoin.Name) then
-                    parentCoin:SetAttribute("CFBusy", true)
-                elseif coin:IsA("BasePart") then
-                    coin:SetAttribute("CFBusy", true)
+
+                if State.TeleportDelay > 0 then
+                    task.wait(State.TeleportDelay)
                 end
 
                 local arrived
-                if State.FarmMode == "Tween" then
+                if State.Mode == "UnderMapTween" then
+                    markVisited(coin)
+                    arrived = moveToUnderMapTween(coin.Position, 0)
+                else
                     markVisited(coin)
                     arrived = moveToTween(coin.Position, 0)
-                elseif State.FarmMode == "Improved" then
-                    arrived = moveToImproved(coin.Position, 0)
-                else
-                    arrived = moveToClassic(coin.Position, 0)
                 end
 
                 if arrived and coin and coin.Parent then
@@ -675,11 +677,6 @@ local function mainLoop()
                     end
                 end
 
-                if parentCoin and parentCoin:IsA("BasePart") and isCoinName(parentCoin.Name) then
-                    parentCoin:SetAttribute("CFBusy", false)
-                elseif coin and coin:IsA("BasePart") and coin.Parent then
-                    coin:SetAttribute("CFBusy", false)
-                end
                 State.Busy = false
                 task.wait(State.FastReact and 0.01 or 0.05)
             end
@@ -689,44 +686,17 @@ local function mainLoop()
 end
 
 -- ============================================================
--- НОКЛИП + ФЛАЙ
+-- NOCLIP
 -- ============================================================
-local cachedParts = {}
-local lastPartScan = -math.huge
-local PART_SCAN_INTERVAL = 1
-
-local function refreshParts()
-    local now = tick()
-    if now - lastPartScan < PART_SCAN_INTERVAL then return end
-    lastPartScan = now
-    cachedParts = {}
-    local char = LP.Character
-    if not char then return end
-    for _, p in ipairs(char:GetDescendants()) do
-        if p:IsA("BasePart") then
-            table.insert(cachedParts, p)
-        end
-    end
-end
-
-LP.CharacterAdded:Connect(function()
-    cachedParts = {}
-    lastPartScan = -math.huge
-end)
-
 RunService.Stepped:Connect(function()
     if not State.Enabled then return end
     local char = LP.Character
     if not char then return end
 
-    refreshParts()
-
-    local shouldNoclip = State.Noclip or (State.Farm and not State.IsLobby)
-    if shouldNoclip then
-        for _, p in ipairs(cachedParts) do
-            if p and p.Parent then
-                p.CanCollide = false
-            end
+    if State.Noclip then
+        local root = char:FindFirstChild("HumanoidRootPart")
+        if root then
+            root.CanCollide = false
         end
     end
 
@@ -902,11 +872,13 @@ end
 
 local pageLeaderboard = createPage("Leaderboard")
 local pageFarm = createPage("Farm")
+local pageUnderMap = createPage("UnderMap")
 local pageLocal = createPage("Local Player")
 local pageSettings = createPage("Settings")
 
 createTab("Лидеры", "🏆", "Leaderboard")
 createTab("Фарм", "💰", "Farm")
+createTab("Под картой", "🕳️", "UnderMap")
 createTab("Локалка", "🏃", "Local Player")
 createTab("Настройки", "⚙️", "Settings")
 
@@ -1170,12 +1142,8 @@ farmModeBtn.MouseButton1Click:Connect(function()
     end
 end)
 
-createSlider(pageFarm, "Hybrid: дистанция телепорта", 10, 100, State.HybridDistance, function(v) State.HybridDistance = v end)
 createSlider(pageFarm, "VisitedCoins TTL (сек)", 1, 10, State.VisitedCoinsTTL, function(v) State.VisitedCoinsTTL = v end)
 createToggle(pageFarm, "Быстрая реакция", State.FastReact, function(s) State.FastReact = s end)
-createToggle(pageFarm, "Режим: Под картой", State.Mode == "UnderMap", function(s)
-    State.Mode = s and "UnderMap" or "Normal"
-end)
 createToggle(pageFarm, "Анти-Мардер", State.AntiMurderer, function(s) State.AntiMurderer = s end)
 createSlider(pageFarm, "Дистанция от Мардера", 10, 100, State.MurdererSafeDist, function(v) State.MurdererSafeDist = v end)
 createToggle(pageFarm, "Автосмерть при мешке", State.AutoDeath, function(s) State.AutoDeath = s end)
@@ -1183,10 +1151,18 @@ createSlider(pageFarm, "Лимит монет в мешке", 10, 100, State.Aut
 createSlider(pageFarm, "Радиус монет", 200, 3000, State.CoinRadius, function(v) State.CoinRadius = v end)
 
 -- ============================================================
+-- ВКЛАДКА UNDERMAP
+-- ============================================================
+createLabel(pageUnderMap, "— НАСТРОЙКИ ПОД КАРТОЙ —")
+createSlider(pageUnderMap, "Глубина под картой (Y)", -200, -20, State.UnderMapY, function(v) State.UnderMapY = v end)
+createSlider(pageUnderMap, "Скорость под картой", 5, 40, State.UnderMapSpeed, function(v) State.UnderMapSpeed = v end)
+createSlider(pageUnderMap, "Задержка перед Tween (сек)", 0, 2, State.TeleportDelay, function(v) State.TeleportDelay = v end)
+
+-- ============================================================
 -- ВКЛАДКА LOCAL PLAYER
 -- ============================================================
-createToggle(pageLocal, "Fly + Noclip", State.Fly, function(s) State.Fly = s end)
 createToggle(pageLocal, "Noclip", State.Noclip, function(s) State.Noclip = s end)
+createToggle(pageLocal, "Fly", State.Fly, function(s) State.Fly = s end)
 
 -- ============================================================
 -- ВКЛАДКА НАСТРОЙКИ
@@ -1205,4 +1181,4 @@ end)
 -- ЗАПУСК
 -- ============================================================
 task.spawn(mainLoop)
-print("[ExsutClub] Clean v6.6 (3 autofarms: Classic + Improved + Tween) loaded.")
+print("[ExsutClub] Clean v7.0 (full, no shortcuts) loaded.")
